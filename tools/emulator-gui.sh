@@ -41,7 +41,20 @@ PASSFILE="$WORK/.vncpass"
 
 cd "$WORK"
 K=$(ls unpacked/kernel_* | head -1)
-[ -f flash-gui.img ] || { echo "no flash-gui.img -- run tools/emulator-gui-build.sh"; exit 1; }
+
+# IMG picks the flash image: flash-gui.img is the default build, flash-stock.img
+# is what STOCK=1 produces. SD attaches a card image, which the guest sees as
+# /dev/mmcblk0 and mounts at /media/mmc1 -- see tools/mk-sdcard.sh.
+IMG="${IMG:-flash-gui.img}"
+SD="${SD:-}"
+STEM="${IMG%.img}"
+SD_ARGS=()
+if [ -n "$SD" ]; then
+  [ -f "$SD" ] || { echo "no $SD -- run tools/mk-sdcard.sh"; exit 1; }
+  SD_ARGS=(-drive "file=$SD,format=raw,if=sd")
+fi
+
+[ -f "$IMG" ] || { echo "no $IMG -- run tools/emulator-gui-build.sh"; exit 1; }
 command -v qemu-system-arm >/dev/null || { echo "qemu-system-arm not found"; exit 1; }
 qemu-system-arm -M help | grep -q '^n810' || {
   echo "this qemu has no n810 machine -- removed in 9.2; use 9.1 or earlier"; exit 1; }
@@ -56,12 +69,14 @@ cat <<INFO
     tunnel       ssh -N -L $PORT:127.0.0.1:$PORT $(hostname)
     then open    vnc://127.0.0.1:$PORT
 
+    image        $IMG${SD:+
+    sd card      $SD  -- /dev/mmcblk0p1, mounts at /media/mmc1}
     screen       800x480, the N810's native resolution
     mouse        acts as the touchscreen
     keyboard     acts as the hardware keyboard
-    serial log   $WORK/gui-serial.log
-    monitor      $WORK/monitor.sock  -- for a screenshot without a client:
-                 echo "screendump /tmp/shot.ppm" | socat - UNIX-CONNECT:$WORK/monitor.sock
+    serial log   $WORK/$STEM-serial.log
+    monitor      $WORK/$STEM-monitor.sock  -- for a screenshot without a client:
+                 echo "screendump /tmp/shot.ppm" | socat - UNIX-CONNECT:$WORK/$STEM-monitor.sock
 
     Booting to the desktop takes several minutes under emulation.
     Ctrl-C stops it.
@@ -70,10 +85,11 @@ INFO
 
 exec qemu-system-arm -M n810 -m 128 \
   -kernel "$K" \
-  -drive file=flash-gui.img,format=raw,if=mtd \
+  -drive "file=$IMG,format=raw,if=mtd" \
+  ${SD_ARGS[@]+"${SD_ARGS[@]}"} \
   -append "console=ttyS0,115200n8 root=/dev/mtdblock3 rootfstype=jffs2 rw init=/linuxrc" \
-  -serial file:"$WORK/gui-serial.log" \
+  -serial file:"$WORK/$STEM-serial.log" \
   -object "secret,id=vncsec,file=$PASSFILE" \
   -vnc "$BIND:$DISPLAY_N,password-secret=vncsec" \
-  -monitor "unix:$WORK/monitor.sock,server,nowait" \
+  -monitor "unix:$WORK/$STEM-monitor.sock,server,nowait" \
   -no-reboot

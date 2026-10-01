@@ -301,6 +301,68 @@ tools/emulator-gui.sh           # over VNC, loopback, password printed at start
 `emulator-smoke.sh` answers what static checks and user-mode QEMU cannot:
 whether the real kernel serves every syscall the binaries make. It does.
 
+### A stock tablet, and the package on a card
+
+`STOCK=1` builds the firmware as Nokia shipped it, plus only the patches that
+make it boot under QEMU: no `/opt/n810-modern` inside the image, and the task
+navigator keeps its contacts button. `mk-sdcard.sh` then puts the `.deb` files
+on an SD card image, which is how they reach a real device. Together they let
+you run the install yourself, on a device that has never seen the packages:
+
+```sh
+STOCK=1 tools/emulator-gui-build.sh    # flash-stock.img, no /opt inside
+tools/mk-sdcard.sh                     # sd.img, the four .deb files on FAT16
+tools/emulator-in-docker.sh            # boot it, VNC on 127.0.0.1:5901
+```
+
+The card is an MBR with one FAT16 partition, which is what Diablo's own
+`/etc/fstab` expects:
+
+```
+/dev/mmcblk0p1  /media/mmc1  vfat  rw,noauto,nodev,noexec,nosuid,utf8,uid=29999
+```
+
+The stock 2.6.21 kernel enumerates it under QEMU -- `mmcblk0: mmc0:4567 QEMU!
+65536KiB` -- and `udev`, which Diablo starts from `rcS`, creates the node.
+
+Stock Diablo gives you no way to become root: `sudo gainroot` refuses unless
+R&D mode is on, and nobody has the plaintext for the root hash Nokia shipped.
+So `STOCK=1` writes a root password you know, `n810`, and that is the one
+change to the image you would not find on a real tablet. On the tablet screen,
+open X Terminal:
+
+```sh
+su -                                   # password: n810
+mount /media/mmc1
+dpkg -i /media/mmc1/n810-modern-tls_1.1_armel.deb
+```
+
+`tools/emulator-in-docker.sh` exists because the `n810` machine was removed in
+QEMU 9.2 and Homebrew ships 11.x, so no packaged build on macOS can run this.
+Ubuntu 24.04 still ships 8.2, which can. The VNC port is published to the
+host's loopback only.
+
+**Run one emulator at a time.** With several QEMU instances competing for the
+host's cores, the emulated OMAP DMA controller raises interrupts the kernel
+cannot account for, and the guest drowns in them:
+
+```
+Spurious DMA IRQ for lch 9
+printk: 2391421 messages suppressed.
+```
+
+A boot that stormed like this had not reached the desktop after ten minutes,
+and `dpkg -i` stalled part-way. The same image alone on the host reaches the
+desktop and reads the card at about 1 MB/s. Nothing is wrong with the card or
+the image; the emulator is simply starved. Boots without a card attached never
+showed the message at all, which is what makes it look like a card problem.
+
+The guest mounts its root read-write, so **every boot writes to
+`flash-stock.img`** and the image stops being stock the first time you use it.
+To get a fresh one, run `STOCK=1 tools/emulator-gui-build.sh` again; it rebuilds
+from the untouched extraction, so it costs a few minutes and no download. The
+card image is separate, and installing a package does not change it.
+
 ### On the device
 
 ```sh
@@ -378,6 +440,9 @@ mk-pages-repo.sh        build the static tree GitHub Pages serves
 update-smoke.sh         fetch and verify a package with the device's own curl
 emulator-gui-build.sh   build an image that reaches the desktop
 emulator-gui.sh         boot that, over VNC
+mk-sdcard.sh            an SD card holding the .deb files, as /media/mmc1
+card-smoke.sh           install one of them from that card, not from the rootfs
+emulator-in-docker.sh   boot the emulator where the host has no usable QEMU
 fb-autoupdate.c         forces the panel to refresh; built for the guest
 device-smoke-test.sh    run this on the tablet itself
 ```
