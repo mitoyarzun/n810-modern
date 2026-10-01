@@ -1,0 +1,15 @@
+# sshd_config for n810-modern-ssh (OpenSSH 10.5 on Maemo Diablo).
+#
+# The port is not set here. /etc/init.d/n810-modern-sshd passes it with -p,
+# from /etc/default/n810-modern-sshd, so that this daemon can run next to
+# Diablo's own openssh-server.
+
+PidFile /var/run/n810-modern-sshd.pid
+
+# Keys only. The "user" account has no password, and root must not log in
+# with its password over the network.
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+
+Subsystem sftp /opt/n810-modern/libexec/sftp-server

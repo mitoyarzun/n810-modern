@@ -19,7 +19,7 @@ OUT="${OUT:-$PWD/out}"
 DIST="${DIST:-$PWD/dist}"
 STAGE="$OUT/opt/n810-modern"
 KERNEL="${KERNEL:-}"
-VERSION="${VERSION:-1.0}"
+VERSION="${VERSION:-1.1}"
 MAINTAINER="${MAINTAINER:-Jaime Oyarzun Knittel <mito.oyarzun@gmail.com>}"
 
 [ -d "$STAGE" ] || { echo "no build at $STAGE -- run tools/build-in-docker.sh first"; exit 1; }
@@ -84,7 +84,7 @@ stage_into "$R" \
   lib/libcurl.so.4 lib/libcurl.so.4.8.0 lib/ossl-modules lib/engines-3 \
   bin/openssl bin/curl bin/wcurl bin/c_rehash bin/stunnel bin/stunnel3 \
   lib/stunnel/libstunnel.so \
-  etc ssl var
+  etc/stunnel ssl var/lib
 # Library sonames are symlinks; carry whatever variants exist.
 for so in libcrypto libssl libz libcurl; do
   for f in "$STAGE"/lib/$so.so*; do
@@ -120,20 +120,38 @@ build_deb "$R" n810-modern-tls
 R="$BUILD/n810-modern-ssh"
 stage_into "$R" \
   bin/ssh bin/scp bin/sftp bin/ssh-add bin/ssh-agent bin/ssh-keygen \
-  bin/ssh-keyscan sbin/sshd libexec
+  bin/ssh-keyscan sbin/sshd libexec etc/ssh var/empty
+# 1.0 put etc/ssh and var/empty in n810-modern-tls, where an upgrade would
+# collide with this package. Our sshd_config replaces OpenSSH's default one.
+mkdir -p "$R/$PREFIX/var/empty" "$R/etc/init.d"
+cp "$HERE/deb/sshd_config" "$R/$PREFIX/etc/ssh/sshd_config"
+cp "$HERE/deb/n810-modern-sshd.init" "$R/etc/init.d/n810-modern-sshd"
+chmod 755 "$R/etc/init.d/n810-modern-sshd"
 control "$R" n810-modern-ssh "n810-modern-tls (>= $VERSION)" \
   "OpenSSH 10.5 for Maemo Diablo" \
 "A stock Diablo install has no ssh at all. With no ssh, no curl and no wget
 there is no way onto the device except the on-screen keyboard and USB mass
 storage, so this is the package that changes how you work with the tablet.
 .
-Host keys are not shipped. Generate them once on the device:
+Installing it generates the host keys, adds an sshd user if there is none,
+and starts sshd at boot from /etc/init.d/n810-modern-sshd. Logins are by key
+only: put your public key in /home/user/.ssh/authorized_keys.
 .
-  /opt/n810-modern/bin/ssh-keygen -A -f /opt/n810-modern
-  /opt/n810-modern/sbin/sshd -f /opt/n810-modern/etc/ssh/sshd_config
+The port is 22, or 2222 when Diablo's openssh-server is enabled. Change it
+in /etc/default/n810-modern-sshd.
+.
+Diablo ships the \"user\" account with the password field \"!\". OpenSSH
+built without PAM treats that as a locked account and refuses even keys, so
+the install changes it to \"*\", which still refuses every password.
 .
 Built with --with-sandbox=no: modern OpenSSH sandboxes its privilege-separated
 child with seccomp-bpf, which arrived in Linux 3.5. This kernel is 2.6.21."
+echo "Replaces: n810-modern-tls (<< 1.1)" >> "$R/DEBIAN/control"
+printf '%s\n' /etc/init.d/n810-modern-sshd "/$PREFIX/etc/ssh/sshd_config" \
+  > "$R/DEBIAN/conffiles"
+for s in postinst prerm postrm; do
+  cp "$HERE/deb/ssh.$s" "$R/DEBIAN/$s"; chmod 755 "$R/DEBIAN/$s"
+done
 build_deb "$R" n810-modern-ssh
 
 # -------------------------------------------------------------------- dev ---

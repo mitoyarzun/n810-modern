@@ -1,0 +1,8 @@
+#!/bin/sh
+# prerm for n810-modern-ssh. Stop the daemon before its files go away.
+set -e
+
+if [ -x /etc/init.d/n810-modern-sshd ]; then
+	/etc/init.d/n810-modern-sshd stop || true
+fi
+exit 0

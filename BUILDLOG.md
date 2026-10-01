@@ -702,6 +702,72 @@ Silicon cross-compiles natively instead of through x86 emulation. The build
 script had `--platform linux/amd64` hardcoded, which would have forced every
 arm64 user into emulation for no reason. It now runs native by default.
 
+## 13. The first real device
+
+On 2026-09-30 a real N810 was available: RX-44, HW revision 801, NOLO 1.1.16,
+`DIABLO_5.2008.43-7`. This section records what the hardware showed and the
+emulator could not.
+
+**Flashing from a Mac.** 0xFFFF v0.10 builds against Homebrew's
+`libusb-compat`. It refuses libusb-1.0 because slow enumeration can miss the
+NOLO window. We removed that check, and enumeration on macOS was fast enough.
+`-I` runs alone: `-I -m kernel:zImage -l -b` identified the device and did
+nothing more. The RAM boot (`-l -b`) and the flash (`-f -r`) both worked.
+
+**The 1.0 kernel boots, but USB mass storage does not start.** The kernel
+runs from flash and WiFi works, but the device does not connect to the
+host as a disk. `dmesg` shows the cause:
+
+```
+g_file_storage: Unknown symbol preempt_schedule
+ramzswap: Unknown symbol register_swap_event_notifier
+```
+
+The tablet runs Diablo-Turbo. Diablo-Turbo replaces the initfs modules with
+modules for its own kernel, which has preemption. We compared the imports of
+all 56 modules on the tablet with the exports of three kernels: Nokia's stock
+kernel, our 1.0 kernel, and a `CONFIG_PREEMPT` build. Neither stock nor 1.0
+exports `preempt_schedule`. Without SMP or preemption, `lock_kernel` is a
+macro, so neither exports it either. `ext2` and `ext3` need it. The stock
+kernel would not fix USB either.
+
+**The module version string was the second trap.** With `CONFIG_PREEMPT`, the
+kernel version string is `2.6.21-omap1 preempt mod_unload ARMv6`. The
+Diablo-Turbo modules say `2.6.21-omap1 mod_unload ARMv6`. `MODVERSIONS` is
+off, so `same_magic()` is a `strcmp`, and the kernel would refuse every
+module, WiFi too. Diablo-Turbo must have removed the word, so
+`PREEMPT=1` removes it too. Then only `ramzswap` still fails. It needs
+Diablo-Turbo's swap notifier patch.
+
+`yes '' | make oldconfig` stopped the script with no message. With
+`pipefail`, `yes` exits on SIGPIPE when `make` closes the pipe, and the
+pipeline reports a failure.
+
+**The `PREEMPT=1` kernel on the tablet:**
+
+```
+Linux version 2.6.21-omap1 (root@62721cec89ca) (gcc version 4.9.4 (GCC) ) #1 PREEMPT Wed Sep 30 20:40:25 UTC 2026
+g_file_storage gadget: high speed config #1
+```
+
+USB mass storage, WiFi (`cx3110x` with Nokia's closed `umac`) and `xvmalloc`
+work. `oldconfig` also set `CONFIG_DEBUG_PREEMPT`, which exports
+`add_preempt_count`. The `fuse` module needs that symbol.
+
+**SSH.** OpenSSH 10.5 built without PAM refused every key with this message:
+
+```
+User user not allowed because account is locked
+```
+
+Diablo keeps passwords in `/etc/passwd`, and `user` has `!`. The 1.0 packages
+also put `etc/ssh` and `var/empty` in `n810-modern-tls`, not in
+`n810-modern-ssh`. Version 1.1 moves them, adds `Replaces:`, a boot script, a
+postinst that makes the keys and the `sshd` user, and a key-only
+`sshd_config`. The 1.0 to 1.1 upgrade worked on the tablet. After a reboot,
+the server ran from `/etc/rc2.d/S56n810-modern-sshd` on port 2222, next to
+Diablo's `openssh-server` 5.1 on port 22.
+
 ## Result
 
 ```

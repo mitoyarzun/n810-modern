@@ -161,6 +161,34 @@ make ARCH=arm nokia_2420_defconfig > "$WORK/defconfig.log" 2>&1 || {
   echo "    FAILED -- see $WORK/defconfig.log"; tail -12 "$WORK/defconfig.log"; exit 1; }
 echo "    .config: $(wc -l < .config | tr -d ' ') lines"
 
+# PREEMPT=1 matches Diablo-Turbo, not stock Diablo. Diablo-Turbo replaces the
+# initfs modules (g_file_storage, g_ether, ipv6, jbd, ext3...) with builds for
+# its preemptible kernel. They import preempt_schedule, and ext2/ext3 import
+# lock_kernel, which a uniprocessor kernel without preemption does not export.
+# On such a device our default kernel boots, but USB mass storage fails with
+#     g_file_storage: Unknown symbol preempt_schedule
+# Do not use it on stock Diablo: Nokia's modules were built without
+# preemption, so their inlined spinlocks do not disable it.
+if [ "${PREEMPT:-0}" = "1" ]; then
+  echo "==> Enabling CONFIG_PREEMPT (Diablo-Turbo module ABI)"
+  sed -i -e '/^CONFIG_PREEMPT_NONE=/d' -e '/^# CONFIG_PREEMPT_NONE /d' \
+         -e '/^CONFIG_PREEMPT_VOLUNTARY=/d' -e '/^# CONFIG_PREEMPT_VOLUNTARY /d' \
+         -e '/^CONFIG_PREEMPT=/d' -e '/^# CONFIG_PREEMPT is not set/d' .config
+  printf '# CONFIG_PREEMPT_NONE is not set\n# CONFIG_PREEMPT_VOLUNTARY is not set\nCONFIG_PREEMPT=y\n' >> .config
+  # yes dies of SIGPIPE when make exits, which pipefail would report as failure.
+  { yes '' || :; } | make ARCH=arm oldconfig > "$WORK/oldconfig.log" 2>&1
+  grep -q '^CONFIG_PREEMPT=y' .config || { echo "    CONFIG_PREEMPT did not stick"; exit 1; }
+  # The Diablo-Turbo modules say "2.6.21-omap1 mod_unload ARMv6", with no
+  # "preempt", and without MODVERSIONS the kernel compares vermagic with
+  # strcmp. Leaving the word in would refuse every module, WiFi included.
+  sed -i 's/^#define MODULE_VERMAGIC_PREEMPT "preempt "$/#define MODULE_VERMAGIC_PREEMPT ""/' \
+    include/linux/vermagic.h
+  grep -q 'MODULE_VERMAGIC_PREEMPT "preempt' include/linux/vermagic.h && {
+    echo "    vermagic.h: could not drop \"preempt\""; exit 1; }
+  echo "    vermagic.h: \"preempt\" dropped, to match the Diablo-Turbo modules"
+  grep -E '^CONFIG_(PREEMPT|LOCK_KERNEL|PREEMPT_BKL)=' .config | sed 's/^/    /'
+fi
+
 echo "==> Building zImage"
 if make ARCH=arm CROSS_COMPILE=arm-linux-gnueabi- -j"$JOBS" zImage > "$WORK/build.log" 2>&1; then
   ls -la arch/arm/boot/zImage | sed 's/^/    /'

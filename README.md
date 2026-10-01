@@ -16,14 +16,14 @@ This does not make the modern web work — nothing here renders a 2026 site. It
 buys package repositories, `git`, mail, IRC, RSS, and anything networked you
 write yourself.
 
-> **None of this has run on physical hardware.** Everything is verified under
-> emulation: the packages install with the device's own dpkg, the TLS stack
-> completes real TLS 1.3 handshakes and rejects bad certificates, and the
-> kernel boots Maemo to the Hildon desktop. But QEMU's `n810` machine models
-> no WiFi, no battery and no real timings, so WiFi, charging, power management
-> and performance are all untested. Treat the kernel package in particular as
-> a proof of concept: flashing is reversible and the helper backs up your
-> running kernel first, but it is still a flash.
+> **One real N810 runs this now.** On 2026-09-30 we flashed the backport
+> kernel to an N810 (RX-44, HW revision 801) and installed the TLS and SSH
+> packages. The tablet boots to the desktop from flash. WiFi, USB mass storage
+> and the OpenSSH 10.5 server work, and the server starts at boot. That tablet
+> runs Diablo-Turbo, so it needs the `PREEMPT=1` kernel build (see
+> [Diablo-Turbo](#diablo-turbo-needs-a-different-kernel)). Charging, power
+> management and performance are still untested. All other results come from
+> emulation. Flashing is reversible, but it is still a flash.
 
 ## Install it on the device
 
@@ -53,7 +53,7 @@ cleanly.
 | `n810-modern-tls` | 3.2 MB | OpenSSL 3.5.8, zlib 1.3.2, curl 8.22.0, stunnel 5.80, current CA store |
 | `n810-modern-ssh` | 3.2 MB | OpenSSH 10.5p1 (`Depends:` the above) |
 | `n810-modern-tls-dev` | 3.8 MB | headers and link libraries, only needed to compile against them |
-| `n810-modern-kernel` | 1.5 MB | 2.6.21 with backported syscalls. **Installing does not flash**; run `n810-modern-flash-kernel` deliberately |
+| `n810-modern-kernel` | 1.5 MB | 2.6.21 with backported syscalls. **Installing does not flash**; run `n810-modern-flash-kernel` deliberately. **Do not use it on Diablo-Turbo** (see below) |
 
 Verified by installing them on the real Diablo userland under emulation, with
 the device's own dpkg 1.14.7maemo5 (`tools/deb-smoke.sh`).
@@ -83,6 +83,98 @@ Authenticity comes from the TLS connection: certificates are verified against
 the shipped CA store, so there is no GPG keyring to manage and no 2008-era
 `gpgv` compatibility to worry about. The SHA-256 in the index catches
 truncation and corruption, not a hostile server.
+
+### The SSH server
+
+From version 1.1, `n810-modern-ssh` sets up the OpenSSH 10.5 server and
+starts it at boot from `/etc/init.d/n810-modern-sshd`. The install does these
+steps:
+
+- It makes the host keys in `/opt/n810-modern/etc/ssh`.
+- It adds an `sshd` user if the device has none.
+- It changes the password field of `user` from `!` to `*`. OpenSSH without
+  PAM refuses all logins to an account with `!`, keys too. With `*`, the
+  account still refuses all passwords.
+- It selects the port: 22, or 2222 when Diablo's own `openssh-server` is
+  enabled. The setting is in `/etc/default/n810-modern-sshd`.
+
+Logins are by key only. Put your public key on the tablet, then connect:
+
+```sh
+mkdir -p /home/user/.ssh                               # on the tablet
+cat id_ed25519.pub >> /home/user/.ssh/authorized_keys
+chown -R user /home/user/.ssh
+chmod 700 /home/user/.ssh
+chmod 600 /home/user/.ssh/authorized_keys
+
+ssh -p 2222 user@<tablet-ip>                           # on your computer
+```
+
+For root, run `sudo gainroot` in that session. This needs R&D mode.
+
+To move the server to port 22, remove the old server with
+`dpkg -r openssh-server`, set `SSHD_PORT=22` in
+`/etc/default/n810-modern-sshd`, and run
+`/etc/init.d/n810-modern-sshd restart`.
+
+### Diablo-Turbo needs a different kernel
+
+Diablo-Turbo is a community update from 2011. It replaces the modules in the
+initfs (`g_file_storage`, `g_ether`, `ipv6`, `jbd`, `ext3` and others) with
+modules for a kernel with preemption. The `n810-modern-kernel` 1.0 package
+has no preemption. On a Diablo-Turbo tablet it boots, but USB mass storage
+does not work:
+
+```
+g_file_storage: Unknown symbol preempt_schedule
+```
+
+To find out if your tablet runs Diablo-Turbo, look for its packages:
+
+```sh
+dpkg -l | grep -E 'dt-init-scripts|kernel-dt'
+```
+
+For Diablo-Turbo, build the kernel with `PREEMPT=1`:
+
+```sh
+PREEMPT=1 tools/mk-kernel-2621-backport.sh
+```
+
+This build sets `CONFIG_PREEMPT=y`. It also removes `preempt` from the module
+version string, because the Diablo-Turbo modules do not have it. Without that
+change, the kernel refuses all modules, WiFi too. Do not use this build on
+stock Diablo: Nokia built its modules without preemption.
+
+`ramzswap` (compressed swap) still does not load. It needs a Diablo-Turbo
+kernel patch that this build does not have.
+
+### Flashing from a Mac
+
+Nokia's flasher does not run on Apple Silicon. Use
+[0xFFFF](https://github.com/pali/0xFFFF) with Homebrew's `libusb-compat`.
+0xFFFF refuses libusb-1.0, and macOS has no libusb 0.1, so remove that check
+in `src/usb-device.c` before you build. USB enumeration on macOS is fast
+enough for the NOLO window.
+
+Boot the kernel from RAM first. This does not change the flash:
+
+```sh
+0xFFFF -m kernel:zImage -l -b    # then turn the tablet off, connect USB, turn it on
+```
+
+If the kernel works, flash it:
+
+```sh
+0xFFFF -m kernel:zImage -f -r
+```
+
+Do not use `-I` together with `-l` or `-f`. `-I` runs alone, and 0xFFFF does
+not do the other operations.
+
+0xFFFF cannot read the flash, so it cannot back up the kernel that is there.
+On stock Diablo, the kernel in the Nokia firmware image is the backup. On
+Diablo-Turbo, keep the Diablo-Turbo kernel image before you flash.
 
 ## Building it yourself
 
@@ -241,8 +333,10 @@ curl 8.22.0 (arm-unknown-linux-gnueabi) libcurl/8.22.0 OpenSSL/3.5.8 zlib/1.3.2
 
 All verified on the real firmware and kernel under emulation.
 
-**Not yet run on physical hardware.** Still hardware-only: real timings, WiFi,
-the RTC clock, flash wear.
+**On one real N810 (Diablo-Turbo):** the `PREEMPT=1` kernel boots from flash,
+WiFi and USB mass storage work, `curl` and OpenSSH 10.5 run, and the SSH
+server starts at boot. Still untested on hardware: the TLS handshake numbers,
+real timings, the RTC clock, charging and flash wear.
 
 Next: `git`, then a browser — NetSurf's framebuffer frontend is the only
 realistic option, and curl was its hard prerequisite. Then a static apt
@@ -272,7 +366,7 @@ qemu-curl-test.sh       fetch a page; confirm a bad certificate is refused
 mk-diablo-emulator.sh   fetch and unpack the real firmware
 emulator-smoke.sh       run it on the real 2.6.21 kernel
 probe-kernel.sh         ask that kernel what it supports (TUN, audio, iptables)
-mk-kernel-2621-backport.sh  Nokia's own kernel, plus the syscalls it lacks
+mk-kernel-2621-backport.sh  Nokia's own kernel, plus the syscalls it lacks (PREEMPT=1 for Diablo-Turbo)
 backport-syscalls.py    the futex/epoll_create1/pipe2/accept4 patches
 mk-kernel-2628.sh       rebase Nokia's Diablo patches onto vanilla 2.6.28
 mk-debs.sh              package the build as installable .deb files

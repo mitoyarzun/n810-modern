@@ -185,4 +185,15 @@ which is plain UDP and needs none of this.
 **A stock device has no `openssl` CLI, no `wget`, no `curl` and no Python** —
 only the `libssl0.9.8` library. Plan the first session accordingly.
 
+**Diablo-Turbo needs the `PREEMPT=1` kernel.** Its initfs modules import
+`preempt_schedule` and `lock_kernel`. The default kernel does not export them,
+so USB mass storage does not start. See the README.
+
+**OpenSSH without PAM refuses a locked account, keys too.** Diablo ships
+`user` with `!` in the password field of `/etc/passwd`. Diablo has no
+`/etc/shadow`. The `n810-modern-ssh` 1.1 postinst changes `!` to `*`.
+
+**0xFFFF cannot back up the kernel over USB.** It reads nothing from the flash
+in NOLO mode. Keep the image of the kernel that you replace before you flash.
+
 **Do not charge a swollen battery.**

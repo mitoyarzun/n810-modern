@@ -1,0 +1,22 @@
+#!/bin/sh
+# postrm for n810-modern-ssh.
+#
+# The sshd user and the "user" password field stay as they are: Diablo's
+# openssh-server may use the first, and "*" is safe for the second.
+set -e
+
+case "$1" in
+  remove|purge)
+	if [ -x /usr/sbin/update-rc.d ]; then
+		/usr/sbin/update-rc.d -f n810-modern-sshd remove >/dev/null || true
+	else
+		rm -f /etc/rc?.d/[SK]??n810-modern-sshd
+	fi
+	;;
+esac
+
+if [ "$1" = "purge" ]; then
+	rm -f /etc/default/n810-modern-sshd
+	rm -f /opt/n810-modern/etc/ssh/ssh_host_*
+fi
+exit 0

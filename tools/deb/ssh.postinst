@@ -1,0 +1,68 @@
+#!/bin/sh
+# postinst for n810-modern-ssh. Every step is safe to run again.
+set -e
+
+P=/opt/n810-modern
+DEFAULTS=/etc/default/n810-modern-sshd
+
+[ "$1" = "configure" ] || exit 0
+
+# Host keys. -A makes only the key types that are missing, in the compiled-in
+# sysconfdir, /opt/n810-modern/etc/ssh.
+$P/bin/ssh-keygen -A
+
+# Privilege separation needs an "sshd" user. Diablo's openssh-server makes
+# one; a stock device has none.
+if ! grep -q '^sshd:' /etc/passwd; then
+	uid=$(awk -F: '$3 >= 100 && $3 < 29999 && $3 > m { m = $3 } END { print (m ? m + 1 : 100) }' /etc/passwd)
+	echo "sshd:*:$uid:65534:n810-modern sshd privsep:$P/var/empty:/bin/false" >> /etc/passwd
+	[ -f /etc/shadow ] && echo "sshd:*:14000:0:99999:7:::" >> /etc/shadow
+	echo "n810-modern-ssh: added the sshd user (uid $uid)"
+fi
+
+# OpenSSH built without PAM refuses every login, keys included, for an account
+# whose password field starts with "!". Diablo ships "user" with exactly "!".
+# "*" still refuses every password, but lets a key log in.
+for f in /etc/shadow /etc/passwd; do
+	[ -f $f ] || continue
+	if grep -q '^user:!:' $f; then
+		cp -p $f $f.n810-modern-ssh.bak
+		sed -i 's/^user:!:/user:*:/' $f
+		echo "n810-modern-ssh: unlocked \"user\" for key logins in $f (backup: $f.n810-modern-ssh.bak)"
+	fi
+done
+
+# Pick a port once. Diablo's openssh-server owns 22 when it is enabled.
+if [ ! -f $DEFAULTS ]; then
+	port=22
+	if [ -x /etc/init.d/ssh ] && ls /etc/rc2.d/S??ssh >/dev/null 2>&1; then
+		port=2222
+		echo "n810-modern-ssh: Diablo's openssh-server owns port 22, so this sshd uses 2222."
+		echo "  To move to 22: remove openssh-server, set SSHD_PORT=22 in $DEFAULTS,"
+		echo "  then run /etc/init.d/n810-modern-sshd restart"
+	fi
+	cat > $DEFAULTS <<EOF
+# Settings for /etc/init.d/n810-modern-sshd
+SSHD_PORT=$port
+SSHD_OPTS=
+EOF
+fi
+
+# Start at boot. Diablo-Turbo has update-rc.d; stock Diablo may not.
+if [ -x /usr/sbin/update-rc.d ]; then
+	/usr/sbin/update-rc.d n810-modern-sshd defaults 56 20 >/dev/null
+else
+	for l in 2 3 4 5; do
+		[ -d /etc/rc$l.d ] && ln -sf ../init.d/n810-modern-sshd /etc/rc$l.d/S56n810-modern-sshd
+	done
+fi
+
+# A daemon that does not start must not leave the package half-configured.
+/etc/init.d/n810-modern-sshd restart || \
+	echo "n810-modern-ssh: sshd did not start; run /etc/init.d/n810-modern-sshd start to see why"
+
+echo
+echo "n810-modern-ssh: sshd runs on port $(. $DEFAULTS; echo $SSHD_PORT), keys only."
+echo "  Put your public key in /home/user/.ssh/authorized_keys (mode 600,"
+echo "  directory 700, owned by user)."
+exit 0

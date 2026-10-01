@@ -1,0 +1,57 @@
+#!/bin/sh
+# /etc/init.d/n810-modern-sshd: start and stop the OpenSSH 10.5 daemon from
+# n810-modern-ssh.
+#
+# The port comes from /etc/default/n810-modern-sshd. The postinst writes that
+# file once: port 22 on a device without another ssh server, and port 2222
+# when Diablo's openssh-server is enabled, because both cannot own port 22.
+
+SSHD=/opt/n810-modern/sbin/sshd
+CONFIG=/opt/n810-modern/etc/ssh/sshd_config
+PIDFILE=/var/run/n810-modern-sshd.pid
+SSHD_PORT=22
+SSHD_OPTS=
+
+test -x $SSHD || exit 0
+[ -f /etc/default/n810-modern-sshd ] && . /etc/default/n810-modern-sshd
+
+export PATH="${PATH:+$PATH:}/usr/sbin:/sbin"
+
+check_config() {
+	$SSHD -t -f $CONFIG -p $SSHD_PORT || exit 1
+}
+
+case "$1" in
+  start)
+	check_config
+	echo -n "Starting n810-modern sshd on port $SSHD_PORT"
+	start-stop-daemon --start --quiet --pidfile $PIDFILE --exec $SSHD -- \
+		-f $CONFIG -p $SSHD_PORT $SSHD_OPTS
+	echo "."
+	;;
+  stop)
+	echo -n "Stopping n810-modern sshd"
+	start-stop-daemon --stop --quiet --oknodo --pidfile $PIDFILE
+	echo "."
+	;;
+  reload|force-reload)
+	check_config
+	echo -n "Reloading n810-modern sshd"
+	start-stop-daemon --stop --signal 1 --quiet --oknodo --pidfile $PIDFILE --exec $SSHD
+	echo "."
+	;;
+  restart)
+	check_config
+	echo -n "Restarting n810-modern sshd"
+	start-stop-daemon --stop --quiet --oknodo --retry 30 --pidfile $PIDFILE
+	start-stop-daemon --start --quiet --pidfile $PIDFILE --exec $SSHD -- \
+		-f $CONFIG -p $SSHD_PORT $SSHD_OPTS
+	echo "."
+	;;
+  *)
+	echo "Usage: /etc/init.d/n810-modern-sshd {start|stop|reload|force-reload|restart}"
+	exit 1
+	;;
+esac
+
+exit 0
