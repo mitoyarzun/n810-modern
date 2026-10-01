@@ -53,6 +53,7 @@ cleanly.
 | `n810-modern-tls` | 3.2 MB | OpenSSL 3.5.8, zlib 1.3.2, curl 8.22.0, stunnel 5.80, current CA store |
 | `n810-modern-ssh` | 3.2 MB | OpenSSH 10.5p1 (`Depends:` the above) |
 | `n810-modern-tls-dev` | 3.8 MB | headers and link libraries, only needed to compile against them |
+| `n810-modern-netsurf` | 1.8 MB | NetSurf 3.11 web browser with TLS 1.3, in the menu under Internet (`Depends:` `n810-modern-tls`) |
 | `n810-modern-kernel` | 1.5 MB | 2.6.21 with backported syscalls. **Installing does not flash**; run `n810-modern-flash-kernel` deliberately. **Do not use it on Diablo-Turbo** (see below) |
 
 Verified by installing them on the real Diablo userland under emulation, with
@@ -116,6 +117,29 @@ To move the server to port 22, remove the old server with
 `dpkg -r openssh-server`, set `SSHD_PORT=22` in
 `/etc/default/n810-modern-sshd`, and run
 `/etc/init.d/n810-modern-sshd restart`.
+
+### NetSurf
+
+`n810-modern-netsurf` is the NetSurf 3.11 web browser. It fetches with our
+curl and OpenSSL, so it opens HTTPS sites that the stock browser cannot reach.
+We found no earlier NetSurf build for the N800 or N810. The install puts it in
+the menu under Internet:
+
+```sh
+n810-modern-update install n810-modern-netsurf
+```
+
+It uses NetSurf's framebuffer frontend, which draws through the tablet's own
+SDL 1.2 into an X11 window. It also uses Nokia's fonts in `/usr/share/fonts`,
+so the package ships no fonts. The full-screen key toggles full screen.
+
+NetSurf has its own layout engine and Duktape JavaScript. Simple sites work,
+for example Wikipedia's mobile pages. Sites that need a modern browser engine
+do not work. On the tablet, a page uses about 33 MB of memory.
+
+To build it, run `tools/build-netsurf.sh` after the curl build. The host also
+needs `pkg-config`, `bison`, `flex`, `gperf`, `zlib1g-dev`, `libpng-dev` and
+`imagemagick`.
 
 ### Diablo-Turbo needs a different kernel
 
@@ -403,10 +427,8 @@ WiFi and USB mass storage work, `curl` and OpenSSH 10.5 run, and the SSH
 server starts at boot. Still untested on hardware: the TLS handshake numbers,
 real timings, the RTC clock, charging and flash wear.
 
-Next: `git`, then a browser — NetSurf's framebuffer frontend is the only
-realistic option, and curl was its hard prerequisite. Then a static apt
-repository over plain HTTP with signed packages, because you cannot fetch the
-thing that enables HTTPS over HTTPS.
+NetSurf 3.11 runs on the real N810 as a browser with TLS 1.3 (see
+[NetSurf](#netsurf)). Next: `git`.
 
 [APPS.md](APPS.md) is the backlog: what can realistically run on this device
 and why, checked against the actual firmware rather than the spec sheet.
@@ -424,6 +446,8 @@ build-stunnel.sh        stunnel 5.80 against the above
 build-zlib.sh           zlib 1.3.2 (the device's 1.2.3 is too old, and CVE-ridden)
 build-curl.sh           curl 8.22.0 against our OpenSSL and zlib
 build-openssh.sh        OpenSSH 10.5p1 -- a shell and scp on the device
+build-netsurf.sh        NetSurf 3.11, framebuffer frontend on SDL 1.2
+fix-netsurf-keys.py     the N810 keyboard in NetSurf: Enter, Fn, full screen
 check-artifact.sh       static checks: will this run on the device
 qemu-smoke.sh           run it on the device's own glibc 2.5
 qemu-stunnel-test.sh    plain HTTP in, verified TLS 1.3 out

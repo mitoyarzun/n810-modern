@@ -1,0 +1,24 @@
+#!/bin/sh
+# postinst for n810-modern-netsurf. Safe to run again.
+set -e
+
+# A new icon does not show until the icon theme cache knows about it.
+[ -x /usr/bin/gtk-update-icon-cache ] && \
+	/usr/bin/gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
+
+# Put NetSurf in the Internet folder of the menu. Hildon files every
+# application that applications.menu does not name under Extras. The tool for
+# this, maemo-select-menu-location, is an interactive dialog, so edit the file:
+# join its lines, add the entry after the first <Include> of tana_fi_internet,
+# and split the lines again. Only the user's own menu file changes.
+MENU=/home/user/.osso/menus/applications.menu
+if [ -f $MENU ] && ! grep -q n810-modern-netsurf.desktop $MENU; then
+	tr '\n' '\001' < $MENU \
+	| sed 's|\(<Name>tana_fi_internet</Name>[^<]*<Include>\)|\1<Filename>n810-modern-netsurf.desktop</Filename>|' \
+	| tr '\001' '\n' > $MENU.new
+	if grep -q n810-modern-netsurf.desktop $MENU.new; then
+		cat $MENU.new > $MENU
+	fi
+	rm -f $MENU.new
+fi
+exit 0

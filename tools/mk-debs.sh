@@ -154,6 +154,37 @@ for s in postinst prerm postrm; do
 done
 build_deb "$R" n810-modern-ssh
 
+# ---------------------------------------------------------------- netsurf ---
+if [ -f "$STAGE/bin/netsurf-fb" ]; then
+  R="$BUILD/n810-modern-netsurf"
+  stage_into "$R" bin/netsurf-fb share/netsurf
+  # The icons only go to the Hildon icon theme, not to share/netsurf.
+  rm -rf "$R/$PREFIX/share/netsurf/icons"
+  cp -a "$HERE/deb/netsurf" "$R/$PREFIX/bin/netsurf"
+  chmod 755 "$R/$PREFIX/bin/netsurf"
+  mkdir -p "$R/usr/share/applications/hildon"
+  cp "$HERE/deb/n810-modern-netsurf.desktop" "$R/usr/share/applications/hildon/"
+  for n in 26 40 64; do
+    mkdir -p "$R/usr/share/icons/hicolor/${n}x${n}/hildon"
+    cp "$STAGE/share/netsurf/icons/$n.png" \
+       "$R/usr/share/icons/hicolor/${n}x${n}/hildon/n810-modern-netsurf.png"
+  done
+  control "$R" n810-modern-netsurf "n810-modern-tls (>= $VERSION), libsdl1.2, libexpat1" \
+    "NetSurf 3.11 web browser with TLS 1.3" \
+"NetSurf 3.11, the framebuffer frontend, drawing through the tablet's own
+SDL 1.2 into an X11 window. It fetches over curl 8 and OpenSSL 3.5, so it
+reaches sites that the stock browser cannot. It has its own layout engine
+and Duktape JavaScript: simple sites work, and sites that need a modern
+browser engine do not.
+.
+Start it from the menu (Extras), or run /opt/n810-modern/bin/netsurf URL.
+It uses Nokia's fonts in /usr/share/fonts."
+  cp "$HERE/deb/netsurf.postinst" "$R/DEBIAN/postinst"
+  cp "$HERE/deb/netsurf.postrm" "$R/DEBIAN/postrm"
+  chmod 755 "$R/DEBIAN/postinst" "$R/DEBIAN/postrm"
+  build_deb "$R" n810-modern-netsurf
+fi
+
 # -------------------------------------------------------------------- dev ---
 R="$BUILD/n810-modern-tls-dev"
 stage_into "$R" include lib/pkgconfig lib/cmake bin/curl-config share/aclocal
@@ -199,8 +230,9 @@ fi
 #
 # Some things are left out ON PURPOSE. The device has 256 MB of flash and 547
 # man pages is 3.5 MB of it. Declaring them here is what lets the check below
-# tell a decision apart from an accident.
-EXCLUDE='^share/man/|^share/doc/|\.la$'
+# tell a decision apart from an accident. The NetSurf menu icons are packaged,
+# but in /usr/share/icons, not under the prefix.
+EXCLUDE='^share/man/|^share/doc/|\.la$|^share/netsurf/icons/'
 echo "==> Checking that nothing was dropped by accident"
 ( cd "$STAGE" && find . -type f -o -type l ) | sed 's|^\./||' | sort > "$BUILD/.all"
 ( cd "$BUILD" && find . -path './*/opt/n810-modern/*' \( -type f -o -type l \) ) \

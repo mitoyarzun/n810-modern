@@ -1,0 +1,12 @@
+#!/bin/sh
+# postrm for n810-modern-netsurf.
+set -e
+
+[ -x /usr/bin/gtk-update-icon-cache ] && \
+	/usr/bin/gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
+
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+	MENU=/home/user/.osso/menus/applications.menu
+	[ -f $MENU ] && sed -i 's|<Filename>n810-modern-netsurf.desktop</Filename>||' $MENU || true
+fi
+exit 0

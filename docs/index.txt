@@ -1,6 +1,7 @@
 # n810-modern package index
 # name version size sha256 url
-n810-modern-kernel 1.1 1492160 43586b302be9daf471f237124b83756fc8ff457fcac2e3c1fb69ac192bbcd8a8 https://github.com/mitoyarzun/n810-modern/releases/download/v1.1/n810-modern-kernel_1.1_armel.deb
-n810-modern-ssh 1.1 3267958 7911fce9a96218834523a5f868ee17cefbcb4fbab9edcfeaa5edbcac9c036d59 https://github.com/mitoyarzun/n810-modern/releases/download/v1.1/n810-modern-ssh_1.1_armel.deb
-n810-modern-tls-dev 1.1 3944312 0ccafda0dd3d6ef5d1c5d81a8684a1ddb6177a74ee2a719162e5b774ffddafb4 https://github.com/mitoyarzun/n810-modern/releases/download/v1.1/n810-modern-tls-dev_1.1_armel.deb
-n810-modern-tls 1.1 3258916 adada010a0f38daf77aa2c378765fe782170746a055641ad48814d2c356f9677 https://github.com/mitoyarzun/n810-modern/releases/download/v1.1/n810-modern-tls_1.1_armel.deb
+n810-modern-kernel 1.1 1492160 43586b302be9daf471f237124b83756fc8ff457fcac2e3c1fb69ac192bbcd8a8 https://github.com/mitoyarzun/n810-modern/releases/download/v1.2/n810-modern-kernel_1.1_armel.deb
+n810-modern-netsurf 1.1 1853400 d3d1f7b3c3a670875e0967fceffb53d08287e7b27dc8f3e87273c57c4ea2e581 https://github.com/mitoyarzun/n810-modern/releases/download/v1.2/n810-modern-netsurf_1.1_armel.deb
+n810-modern-ssh 1.1 3267958 7911fce9a96218834523a5f868ee17cefbcb4fbab9edcfeaa5edbcac9c036d59 https://github.com/mitoyarzun/n810-modern/releases/download/v1.2/n810-modern-ssh_1.1_armel.deb
+n810-modern-tls-dev 1.1 3944312 0ccafda0dd3d6ef5d1c5d81a8684a1ddb6177a74ee2a719162e5b774ffddafb4 https://github.com/mitoyarzun/n810-modern/releases/download/v1.2/n810-modern-tls-dev_1.1_armel.deb
+n810-modern-tls 1.1 3258916 adada010a0f38daf77aa2c378765fe782170746a055641ad48814d2c356f9677 https://github.com/mitoyarzun/n810-modern/releases/download/v1.2/n810-modern-tls_1.1_armel.deb

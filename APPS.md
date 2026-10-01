@@ -41,7 +41,8 @@ already solved in hardware:
 
 ## Done
 
-OpenSSL 3.5.8 · stunnel 5.80 · zlib 1.3.2 · curl 8.22.0 · OpenSSH 10.5p1
+OpenSSL 3.5.8 · stunnel 5.80 · zlib 1.3.2 · curl 8.22.0 · OpenSSH 10.5p1 ·
+NetSurf 3.11 (runs on a real N810)
 
 ## Realistic — pure C, mostly things TLS unlocks
 
@@ -53,7 +54,6 @@ OpenSSL 3.5.8 · stunnel 5.80 · zlib 1.3.2 · curl 8.22.0 · OpenSSH 10.5p1
 | **mutt / msmtp / fetchmail** | email over TLS |
 | **rsync, tmux, vim, sqlite, tcpdump** | small, plain C |
 | **Python 3** | pure C; RAM-hungry but makes the device scriptable |
-| **NetSurf** | own layout engine, C, framebuffer frontend needs no X. ~15 small packages: libpng, libjpeg, freetype, libexpat, then its own nine libraries. **TLS 1.3 transport, 2005-era rendering** — no flexbox, no grid, Duktape ES5.1 at best. Wikipedia and HN work; anything React-shaped does not. |
 
 ## Plausible, with caveats
 

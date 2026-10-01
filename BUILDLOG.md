@@ -768,6 +768,54 @@ postinst that makes the keys and the `sshd` user, and a key-only
 the server ran from `/etc/rc2.d/S56n810-modern-sshd` on port 2222, next to
 Diablo's `openssh-server` 5.1 on port 22.
 
+## 14. NetSurf on the N810
+
+NetSurf 3.11 runs on the real tablet. It uses the framebuffer frontend through
+the tablet's own SDL 1.2.8, and it fetches with our curl 8.22 and OpenSSL 3.5.
+`tools/build-netsurf.sh` builds it.
+
+**Why SDL.** SDL on Maemo draws into an X11 window, so NetSurf runs next to
+Hildon. The raw `/dev/fb0` backend would fight the X server for the screen.
+GTK 2.10 is too old for NetSurf's GTK frontend, and the tablet has no `libxcb`
+for the X backend of `libnsfb`.
+
+**The sysroot had only glibc.** The manifest now also pins `libsdl1.2`,
+`libsdl1.2-dev`, the X11 libraries that `libSDL` links against, and
+`libexpat1` with its headers. `libdom` parses XML with expat. The expat
+packages were in the download cache but not in the manifest, so the first
+build worked only because of an earlier, unrecorded download. The stock
+rootfs has all of these packages, and `check-artifact.sh` now knows that.
+
+**Build traps:**
+
+| Failure | Cause |
+| --- | --- |
+| `Makefile.top: No such file` | Every library includes `$(NSSHARED)/makefiles/Makefile.top`. Install `buildsystem` first and pass `NSSHARED`. |
+| NetSurf compiled with the host `cc` | Its top Makefile uses `$(CC)` and not the build system lookup. Pass `CC` on the command line. |
+| `cannot find -liconv` | `NETSURF_USE_LIBICONV_PLUG := YES` means "use glibc iconv". We had set it to `NO`. |
+| `clock_gettime@@GLIBC_2.4` undefined | glibc 2.5 keeps it in `librt`, and `-lrt` came before `libnsutils`, so `--as-needed` dropped it. |
+| `zlib.h`, `png.h` not found | Host tools that NetSurf builds and runs during the build. |
+
+**On the tablet, three problems showed up that the build could not show.**
+
+1. `Unable to set video: Maximum supported bitdepth is 16`. The N810 X server
+   runs at 16 bits per pixel, and NetSurf asks for 32. The `netsurf` wrapper
+   passes `-b 16`.
+2. Enter showed a box in the location bar and did nothing. Enter arrives as
+   keypad Enter (key code 271). The location bar accepted only Return, and it
+   inserted the -1 that `fbtk_keycode_to_ucs4()` returns for unknown codes.
+3. Fn did nothing, so there were no digits. `libnsfb` reads only the bare key
+   (`q` for Fn+Q) and applies its own US table. X11 already applies Fn, Shift
+   and the layout, and SDL gives the result in `keysym.unicode` when character
+   translation is on.
+
+`tools/fix-netsurf-keys.py` fixes all three, and it makes the full-screen key
+(F6) toggle full screen.
+
+**Hildon menu.** Hildon puts every application that `applications.menu` does
+not name under Extras. `maemo-select-menu-location` is an interactive dialog,
+so the postinst adds the entry to the Internet folder of the user's menu file.
+
 ## Result
 
 ```

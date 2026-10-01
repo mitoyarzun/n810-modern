@@ -102,6 +102,11 @@ for f in "$@"; do
       libc.so.6|libm.so.6|libpthread.so.0|libdl.so.2|librt.so.1|libcrypt.so.1|\
       libnsl.so.1|libresolv.so.2|libutil.so.1|ld-linux.so.3|libgcc_s.so.1|libz.so.1)
         ;;
+      # Also in the stock rootfs (libexpat1, libsdl1.2, libx11-6, libxext6 in
+      # var/lib/dpkg/status of the RX-44 5.2008.43-7 image).
+      libexpat.so.1|libSDL-1.2.so.0|libX11.so.6|libXext.so.6)
+        echo "   ok    $lib is in the stock Diablo rootfs"
+        ;;
       *)
         # Otherwise it must sit next to the artefact, or in $EXTRA_LIBDIR.
         d=$(dirname "$f")
