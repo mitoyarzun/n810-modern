@@ -32,7 +32,7 @@ hand. Download it on a PC, copy it across by SD card or USB mass storage --
 neither needs anything on the tablet -- then as root:
 
 ```sh
-dpkg -i n810-modern-tls_1.0_armel.deb
+dpkg -i n810-modern-tls_1.1_armel.deb
 ```
 
 That is the whole manual step. It has to be manual because a stock device
@@ -121,8 +121,8 @@ To move the server to port 22, remove the old server with
 
 Diablo-Turbo is a community update from 2011. It replaces the modules in the
 initfs (`g_file_storage`, `g_ether`, `ipv6`, `jbd`, `ext3` and others) with
-modules for a kernel with preemption. The `n810-modern-kernel` 1.0 package
-has no preemption. On a Diablo-Turbo tablet it boots, but USB mass storage
+modules for a kernel with preemption. The kernel in the `n810-modern-kernel`
+package has no preemption. On a Diablo-Turbo tablet it boots, but USB mass storage
 does not work:
 
 ```
@@ -135,7 +135,10 @@ To find out if your tablet runs Diablo-Turbo, look for its packages:
 dpkg -l | grep -E 'dt-init-scripts|kernel-dt'
 ```
 
-For Diablo-Turbo, build the kernel with `PREEMPT=1`:
+For Diablo-Turbo, use `zImage-2.6.21-backport-preempt-diablo-turbo` from
+the [v1.1 release](https://github.com/mitoyarzun/n810-modern/releases/tag/v1.1).
+Flash it from a computer (see [Flashing from a Mac](#flashing-from-a-mac)).
+To build it yourself, set `PREEMPT=1`:
 
 ```sh
 PREEMPT=1 tools/mk-kernel-2621-backport.sh

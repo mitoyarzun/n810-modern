@@ -1,6 +1,6 @@
 # n810-modern package index
 # name version size sha256 url
-n810-modern-kernel 1.0 1492158 76ffb49f936cf346f8979693814ec4ccc7f52fbcbee2ea22706c420213caa222 https://github.com/mitoyarzun/n810-modern/releases/download/v1.0/n810-modern-kernel_1.0_armel.deb
-n810-modern-ssh 1.0 3248886 9b9f0fa758bbe66773182abf432e823a31259d1cb90297b40437b713bb73ac83 https://github.com/mitoyarzun/n810-modern/releases/download/v1.0/n810-modern-ssh_1.0_armel.deb
-n810-modern-tls-dev 1.0 3944290 a7f4b2b835c307da36e56b853ac255c42d44fc235b1b6ad8d62701d20b0c93ae https://github.com/mitoyarzun/n810-modern/releases/download/v1.0/n810-modern-tls-dev_1.0_armel.deb
-n810-modern-tls 1.0 3279178 696fd795c101590bd9256f45bfe37bebf41b541e25ca5f7902af1528ca8459d6 https://github.com/mitoyarzun/n810-modern/releases/download/v1.0/n810-modern-tls_1.0_armel.deb
+n810-modern-kernel 1.1 1492160 43586b302be9daf471f237124b83756fc8ff457fcac2e3c1fb69ac192bbcd8a8 https://github.com/mitoyarzun/n810-modern/releases/download/v1.1/n810-modern-kernel_1.1_armel.deb
+n810-modern-ssh 1.1 3267958 7911fce9a96218834523a5f868ee17cefbcb4fbab9edcfeaa5edbcac9c036d59 https://github.com/mitoyarzun/n810-modern/releases/download/v1.1/n810-modern-ssh_1.1_armel.deb
+n810-modern-tls-dev 1.1 3944312 0ccafda0dd3d6ef5d1c5d81a8684a1ddb6177a74ee2a719162e5b774ffddafb4 https://github.com/mitoyarzun/n810-modern/releases/download/v1.1/n810-modern-tls-dev_1.1_armel.deb
+n810-modern-tls 1.1 3258916 adada010a0f38daf77aa2c378765fe782170746a055641ad48814d2c356f9677 https://github.com/mitoyarzun/n810-modern/releases/download/v1.1/n810-modern-tls_1.1_armel.deb

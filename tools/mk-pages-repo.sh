@@ -3,7 +3,7 @@
 #
 #   tools/mk-debs.sh
 #   tools/mk-pages-repo.sh
-#   gh release create v1.0 dist/debs/*.deb     # the packages live here
+#   gh release create v1.1 dist/debs/*.deb     # the packages live here
 #   git add docs && git commit && git push     # only the index lives in git
 #
 # The packages are NOT committed. Pages serves a small index; the .deb files
@@ -25,7 +25,7 @@ DIST="${DIST:-$PWD/dist}"
 DEBS="${DEBS:-$DIST/debs}"
 DOCS="${DOCS:-$PWD/docs}"
 REPO="${GITHUB_REPO:-mitoyarzun/n810-modern}"
-TAG="${TAG:-v1.0}"
+TAG="${TAG:-v1.1}"
 PAGES="${PAGES_URL:-https://mitoyarzun.github.io/n810-modern}"
 RELEASE="https://github.com/$REPO/releases/download/$TAG"
 
