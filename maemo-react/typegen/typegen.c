@@ -152,7 +152,8 @@ int main(int argc, char **argv)
 #ifdef MR_HILDON
     /* Use a Hildon symbol, so that the linker keeps libhildon and
        mr_type_from_name can find the Hildon get_type functions. */
-    (void)hildon_window_get_type();
+    volatile GType keep = hildon_window_get_type(); /* G_GNUC_CONST: a plain call goes away at -O2 */
+    (void)keep;
 #endif
     for (i = 1; i < argc; i++) {
         GType t = mr_type_from_name(argv[i]);

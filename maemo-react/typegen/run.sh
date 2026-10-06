@@ -6,11 +6,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 CLASSES="HildonWindow GtkWindow GtkVBox GtkHBox GtkLabel GtkButton GtkEntry GtkScrolledWindow
          GtkTreeView GtkTextView GtkImage GtkCheckButton GtkToggleButton GtkHScale GtkVScale
-         GtkComboBox GtkProgressBar"
+         GtkComboBox GtkProgressBar GtkMenu GtkMenuItem GtkSeparatorMenuItem"
 runtime/build.sh diablo typegen
 export DISPLAY=:99
 pgrep -x Xvfb >/dev/null || { Xvfb :99 -screen 0 800x480x16 >/dev/null 2>&1 & sleep 1; }
 OUT=packages/types/generated/gtk.json
+trap 'rm -f "$OUT.tmp"' EXIT
 mkdir -p "$(dirname "$OUT")"
 # shellcheck disable=SC2086  # CLASSES is a list of words
 qemu-arm -L /work/sysroot-diablo runtime/build/diablo/bin/typegen $CLASSES > "$OUT.tmp"

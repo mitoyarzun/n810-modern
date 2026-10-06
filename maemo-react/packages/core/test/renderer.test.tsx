@@ -21,7 +21,16 @@ function setup(platform: Platform = 'hildon') {
       errors.push(String(e instanceof Error ? e.message : e));
     },
   });
-  return { ...fake, renderer, errors, closed: () => closed, fatal: () => fatal };
+  return {
+    ...fake,
+    renderer,
+    errors,
+    closed: () => closed,
+    fatal: () => fatal,
+    windowHandle: () => renderer.windowHandle(),
+    /** Mute the instance of a handle, as an extension does while a helper runs. */
+    muteOf: (h: number, on: boolean) => renderer.muteInstance(h, on),
+  };
 }
 
 describe('mount', () => {
@@ -417,5 +426,105 @@ describe('moves', () => {
     config.appendInitialChild(win, label);
     config.insertBefore(win, label, label);
     expect(fake.ops.filter((o) => o[2] === 'box.reorder')).toEqual([]);
+  });
+});
+
+describe('the window menu', () => {
+  const menuView = (items: string[]) => (
+    <hildon-window>
+      <gtk-vbox />
+      <gtk-menu>
+        {items.map((k) => (
+          <gtk-menu-item key={k}>
+            <gtk-label>{k}</gtk-label>
+          </gtk-menu-item>
+        ))}
+        <gtk-separator-menu-item />
+      </gtk-menu>
+    </hildon-window>
+  );
+
+  test('a gtk-menu under a window is attached with window.setMenu, not added as a child', () => {
+    const t = setup();
+    const root = t.renderer.render(menuView(['One', 'Two']));
+    const [win] = t.ofType('HildonWindow');
+    const [menu] = t.ofType('GtkMenu');
+    expect(t.childrenOf(win)).toEqual(t.ofType('GtkVBox'));
+    expect(t.menuOf(win)).toBe(menu);
+    expect(t.childrenOf(menu).map((h) => t.typeOf(h))).toEqual(['GtkMenuItem', 'GtkMenuItem', 'GtkSeparatorMenuItem']);
+    expect(t.errors).toEqual([]);
+    root.render(
+      <hildon-window>
+        <gtk-vbox />
+      </hildon-window>,
+    );
+    expect(t.menuOf(win)).toBeNull();
+    expect(t.isDestroyed(menu)).toBe(true);
+  });
+
+  test('menu items keep their order through a keyed update, with menu.reorder', () => {
+    const t = setup();
+    const root = t.renderer.render(menuView(['a', 'b', 'c']));
+    const [menu] = t.ofType('GtkMenu');
+    const order = () => t.childrenOf(menu).slice(0, 3).map((h) => t.props(t.childrenOf(h)[0]).label);
+    root.render(menuView(['c', 'a', 'b']));
+    expect(order()).toEqual(['c', 'a', 'b']);
+    expect(t.ops.some((o) => o[0] === 'call' && o[2] === 'menu.reorder')).toBe(true);
+    expect(t.ops.some((o) => o[0] === 'call' && o[2] === 'box.reorder')).toBe(false);
+  });
+
+  test('a menu item activates its handler', () => {
+    const t = setup();
+    let n = 0;
+    t.renderer.render(
+      <hildon-window>
+        <gtk-menu>
+          <gtk-menu-item onActivate={() => n++}>
+            <gtk-label>Go</gtk-label>
+          </gtk-menu-item>
+        </gtk-menu>
+      </hildon-window>,
+    );
+    t.emit(t.ofType('GtkMenuItem')[0], 'activate');
+    expect(n).toBe(1);
+  });
+
+  test('a menu outside a window is an error', () => {
+    const t = setup();
+    t.renderer.render(
+      <hildon-window>
+        <gtk-vbox>
+          <gtk-menu />
+        </gtk-vbox>
+      </hildon-window>,
+    );
+    expect(t.errors.join()).toMatch(/<gtk-menu> must be a child of a window/);
+  });
+});
+
+describe('element extensions', () => {
+  test('a muted instance does not run its event props', () => {
+    const t = setup();
+    let n = 0;
+    t.renderer.render(
+      <hildon-window>
+        <gtk-button onClicked={() => n++}>x</gtk-button>
+      </hildon-window>,
+    );
+    const [button] = t.ofType('GtkButton');
+    t.emit(button, 'clicked');
+    t.muteOf(button, true);
+    t.emit(button, 'clicked');
+    expect(n).toBe(1);
+  });
+
+  test('the newest shown window is known, and forgotten when it closes', () => {
+    const t = setup();
+    const host = createHostConfig(t.bridge, 'hildon', { onWindowClosed: () => {}, flushSync: () => {} });
+    expect(host.windowHandle()).toBeNull();
+    const root = t.renderer.render(<hildon-window title="a" />);
+    expect(t.windowHandle()).toBe(t.ofType('HildonWindow')[0]);
+    root.unmount();
+    expect(t.windowHandle()).toBeNull();
   });
 });

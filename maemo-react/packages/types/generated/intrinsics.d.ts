@@ -24,6 +24,56 @@ export interface CommonProps {
   packType?: 'start' | 'end';
 }
 
+
+/** A row of a List. The key must be unique in the list. */
+export interface ListRow {
+  key: string;
+  [field: string]: unknown;
+}
+
+/** A column of a List. */
+export interface ListColumn {
+  /** The field of the row that the column shows. */
+  field: string;
+  /** 'text' (default) shows the value as text. 'toggle' shows a check box for a boolean, and nothing for null. */
+  kind?: 'text' | 'toggle';
+  /** The header text. */
+  title?: string;
+  /** Take the extra width. */
+  expand?: boolean;
+}
+
+/** The props of <gtk-tree-view> that the renderer applies itself. */
+export interface ListElementProps {
+  data?: ReadonlyArray<ListRow>;
+  /** Read when the list mounts. To change the fields or kinds, give the list a new key. */
+  columns?: ReadonlyArray<ListColumn>;
+  /** The key of the selected row, or null. Give it to control the selection. */
+  selected?: string | null;
+  onSelect?: (key: string | null, target: WidgetTarget) => void;
+  /** The user tapped a toggle. value is the new value; the row keeps its old value until data changes. */
+  onToggle?: (key: string, field: string, value: boolean, target: WidgetTarget) => void;
+}
+
+/** The props of <gtk-hscale> and <gtk-vscale> that the renderer applies itself. */
+export interface RangeElementProps {
+  /** Default 0. */
+  min?: number;
+  /** Default 100. */
+  max?: number;
+  /** Default 1. The page increment is ten steps. */
+  step?: number;
+  value?: number;
+  /** The user released the slider, or changed the value with a key. */
+  onChangeValue?: (value: number, target: WidgetTarget) => void;
+}
+
+/** The props of <gtk-combo-box> that the renderer applies itself. */
+export interface ComboElementProps {
+  /** The text rows. A change of the rows keeps the active prop. */
+  items?: ReadonlyArray<string>;
+}
+
 export interface GtkWidgetProps extends CommonProps {
   name?: string | null;
   widthRequest?: number;
@@ -260,6 +310,7 @@ export interface GtkScrolledWindowProps extends GtkBinProps {
 }
 
 export interface GtkTreeViewProps extends GtkContainerProps {
+  model?: Handle | null;
   hadjustment?: Handle | null;
   vadjustment?: Handle | null;
   headersVisible?: boolean;
@@ -379,6 +430,7 @@ export interface GtkVScaleProps extends GtkScaleProps {
 }
 
 export interface GtkComboBoxProps extends GtkBinProps {
+  model?: Handle | null;
   wrapWidth?: number;
   rowSpanColumn?: number;
   columnSpanColumn?: number;
@@ -414,6 +466,39 @@ export interface GtkProgressBarProps extends GtkProgressProps {
   discreteBlocks?: number;
 }
 
+export interface GtkMenuShellProps extends GtkContainerProps {
+  takeFocus?: boolean;
+  onDeactivate?: (target: WidgetTarget) => void;
+  onSelectionDone?: (target: WidgetTarget) => void;
+  onMoveCurrent?: (arg0: "parent" | "child" | "next" | "prev", target: WidgetTarget) => void;
+  onActivateCurrent?: (arg0: boolean, target: WidgetTarget) => void;
+  onCancel?: (target: WidgetTarget) => void;
+  onCycleFocus?: (arg0: "tab-forward" | "tab-backward" | "up" | "down" | "left" | "right", target: WidgetTarget) => void;
+}
+
+export interface GtkMenuProps extends GtkMenuShellProps {
+  tearoffState?: boolean;
+  tearoffTitle?: string | null;
+  onMoveScroll?: (arg0: "none" | "jump" | "step-backward" | "step-forward" | "page-backward" | "page-forward" | "step-up" | "step-down" | "page-up" | "page-down" | "step-left" | "step-right" | "page-left" | "page-right" | "start" | "end", target: WidgetTarget) => void;
+}
+
+export interface GtkItemProps extends GtkBinProps {
+  onSelect?: (target: WidgetTarget) => void;
+  onDeselect?: (target: WidgetTarget) => void;
+  onToggle?: (target: WidgetTarget) => void;
+}
+
+export interface GtkMenuItemProps extends GtkItemProps {
+  submenu?: Handle | null;
+  onActivate?: (target: WidgetTarget) => void;
+  onActivateItem?: (target: WidgetTarget) => void;
+  onToggleSizeRequest?: (arg0: unknown, target: WidgetTarget) => void;
+  onToggleSizeAllocate?: (arg0: number, target: WidgetTarget) => void;
+}
+
+export interface GtkSeparatorMenuItemProps extends GtkMenuItemProps {
+}
+
 /** The JSX intrinsic elements of maemo-react. */
 export interface MaemoIntrinsicElements {
   'hildon-window': HildonWindowProps & { children?: ReactNode };
@@ -421,6 +506,15 @@ export interface MaemoIntrinsicElements {
   'gtk-hbox': GtkHBoxProps & { children?: ReactNode };
   'gtk-label': GtkLabelProps & { children?: string | number | Array<string | number> };
   'gtk-button': GtkButtonProps & { children?: string | number | Array<string | number> };
+  'gtk-toggle-button': GtkToggleButtonProps & { children?: string | number | Array<string | number> };
+  'gtk-check-button': GtkCheckButtonProps & { children?: string | number | Array<string | number> };
   'gtk-entry': GtkEntryProps & { children?: never };
+  'gtk-hscale': Omit<GtkHScaleProps, 'onChangeValue'> & RangeElementProps & { children?: never };
+  'gtk-vscale': Omit<GtkVScaleProps, 'onChangeValue'> & RangeElementProps & { children?: never };
+  'gtk-combo-box': GtkComboBoxProps & ComboElementProps & { children?: never };
+  'gtk-tree-view': GtkTreeViewProps & ListElementProps & { children?: never };
   'gtk-scrolled-window': GtkScrolledWindowProps & { children?: ReactNode };
+  'gtk-menu': GtkMenuProps & { children?: ReactNode };
+  'gtk-menu-item': GtkMenuItemProps & { children?: ReactNode };
+  'gtk-separator-menu-item': GtkSeparatorMenuItemProps & { children?: never };
 }

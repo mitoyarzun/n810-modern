@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import Reconciler from 'react-reconciler';
 import { ConcurrentRoot } from 'react-reconciler/constants.js';
-import type { Bridge, Platform } from './bridge.js';
+import type { Bridge, Handle, Platform } from './bridge.js';
 import { createHostConfig, type Container } from './hostConfig.js';
 
 export interface Root {
@@ -16,6 +16,10 @@ export interface Renderer {
   render(element: ReactNode): Root;
   /** Run fn as an event handler: its updates render before flushSync returns. */
   flushSync<T>(fn: () => T): T;
+  /** The handle of the newest shown window, or null. */
+  windowHandle(): Handle | null;
+  /** Mute or unmute the instance of a widget (for tests). */
+  muteInstance(h: Handle, muted: boolean): void;
 }
 
 export interface RendererOptions {
@@ -82,5 +86,7 @@ export function createRenderer(bridge: Bridge, platform: Platform, options: Rend
       return root;
     },
     flushSync: (fn) => host.runDiscrete(fn),
+    windowHandle: () => host.windowHandle(),
+    muteInstance: (h, muted) => host.muteInstance(h, muted),
   };
 }

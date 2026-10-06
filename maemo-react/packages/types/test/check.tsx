@@ -21,6 +21,17 @@ function App() {
           <gtk-vbox />
         </ScrolledWindow>
         <gtk-entry text="x" onChanged={(t) => console.log(t.get('text'))} />
+        <gtk-tree-view data={[{ key: 'a', name: 'A', on: true }]} columns={[{ field: 'name', title: 'Name', expand: true }, { field: 'on', kind: 'toggle' }]} selected="a" onSelect={(k) => console.log(k)} onToggle={(k, f, v) => console.log(k, f, v)} headersVisible={false} />
+        <gtk-hscale min={0} max={255} step={5} value={n} digits={0} onChangeValue={(v) => setN(v)} />
+        <gtk-combo-box items={['heat', 'cool']} active={0} onChanged={(t) => console.log(t.get('active'))} />
+        <gtk-toggle-button active onToggled={() => {}}>Favorite</gtk-toggle-button>
+        <gtk-check-button active={false}>Check</gtk-check-button>
+        {/* @ts-expect-error: a row key is a string */}
+        <gtk-tree-view data={[{ key: 1 }]} />
+        {/* @ts-expect-error: min is a number */}
+        <gtk-hscale min="0" />
+        {/* @ts-expect-error: items are strings */}
+        <gtk-combo-box items={[1]} />
         {/* @ts-expect-error: GtkLabel has no such property */}
         <gtk-label nope />
         {/* @ts-expect-error: not a GtkPolicyType */}
@@ -30,6 +41,12 @@ function App() {
         {/* @ts-expect-error: an entry has no children */}
         <gtk-entry>text</gtk-entry>
       </Box>
+      <gtk-menu>
+        <gtk-menu-item onActivate={() => quit(0)}>
+          <gtk-label>Quit</gtk-label>
+        </gtk-menu-item>
+        <gtk-separator-menu-item />
+      </gtk-menu>
     </Window>
   );
 }

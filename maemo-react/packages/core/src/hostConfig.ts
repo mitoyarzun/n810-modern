@@ -2,7 +2,7 @@
 import { createContext } from 'react';
 import { DefaultEventPriority, DiscreteEventPriority, NoEventPriority } from 'react-reconciler/constants.js';
 import type { Bridge, Handle, Platform, WidgetTarget } from './bridge.js';
-import { CHILD_PROPS, ELEMENTS, RESERVED, SYNC_PROPS, kebab, type ElementDef } from './elements.js';
+import { CHILD_PROPS, ELEMENTS, RESERVED, SYNC_PROPS, kebab, type ElementDef, type ExtContext } from './elements.js';
 
 type Props = Record<string, unknown>;
 
@@ -17,6 +17,12 @@ export interface Instance {
   signals: Set<string>;
   isText: boolean;
   target: WidgetTarget;
+  /** Handles that an element extension made; destroyed with the widget. */
+  extra: Handle[];
+  /** While true, the event props do not run: a helper changes the widget, or it is destroyed. */
+  muted: boolean;
+  /** The state of the element extension. */
+  ext?: unknown;
   /** For a window: the container that holds it. */
   container?: Container;
 }
@@ -52,6 +58,7 @@ function textOf(children: unknown): string | null {
 export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks) {
   let priority: number = NoEventPriority;
   const destroying = new Set<Handle>();
+  const instances = new Map<Handle, Instance>();
 
   const gtypeOf = (def: ElementDef) => (typeof def.gtype === 'function' ? def.gtype(platform) : def.gtype);
   const makeTarget = (handle: Handle): WidgetTarget => ({ handle, get: (prop) => b.get(handle, kebab(prop)) });
@@ -68,9 +75,24 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
     }
   }
 
+  const ext: ExtContext = { bridge: b, run: runDiscrete };
+
+  /** The shown windows, oldest first. The newest one gets the banners. */
+  const shown: Instance[] = [];
+  const forget = (inst: Instance) => {
+    const i = shown.indexOf(inst);
+    if (i >= 0) shown.splice(i, 1);
+  };
+  const windowHandle = (): Handle | null => (shown.length ? shown[shown.length - 1].handle : null);
+
+  function muteInstance(h: Handle, muted: boolean) {
+    const inst = instances.get(h);
+    if (inst) inst.muted = muted;
+  }
+
   function dispatch(inst: Instance, prop: string, args: unknown[]): unknown {
     const fn = inst.props[prop];
-    if (typeof fn !== 'function') return undefined;
+    if (inst.muted || typeof fn !== 'function') return undefined;
     return runDiscrete(() => fn(...args, inst.target));
   }
 
@@ -83,9 +105,10 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
   }
 
   function applyProps(inst: Instance, prev: Props | null, next: Props) {
+    inst.def.ext?.update(ext, inst, prev, next);
     const keys = new Set([...Object.keys(prev ?? {}), ...Object.keys(next)]);
     for (const key of keys) {
-      if (RESERVED.has(key) || key in CHILD_PROPS) continue;
+      if (RESERVED.has(key) || key in CHILD_PROPS || inst.def.ext?.props.has(key)) continue;
       const value = next[key];
       if (/^on[A-Z]/.test(key)) {
         const signal = kebab(key.slice(2));
@@ -119,20 +142,28 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
 
   function attach(parent: Instance, child: Instance, before: Instance | null) {
     const model = parent.def.children;
+    if (child.def.windowMenu) {
+      if (!parent.def.toplevel) throw new Error(`<${child.type}> must be a child of a window`);
+      if (child.parent === parent) return;
+      child.parent = parent;
+      b.call(parent.handle, 'window.setMenu', child.handle);
+      return;
+    }
     if (model === 'none' || model === 'text') {
       throw new Error(`<${parent.type}> cannot contain <${child.type}>`);
     }
+    // Only a box and a menu have an order to change.
+    const reorder = model === 'box' ? 'box.reorder' : model === 'menu' ? 'menu.reorder' : null;
     if (child.parent === parent) {
-      // Only a box has an order to change.
-      if (model !== 'box') return;
-      // React moves a child that is in this box already.
+      if (!reorder) return;
+      // React moves a child that is in this container already.
       const from = b.call(parent.handle, 'container.indexOf', child.handle) as number;
       let to = -1;
       if (before) {
         const at = b.call(parent.handle, 'container.indexOf', before.handle) as number;
         to = from < at ? at - 1 : at;
       }
-      b.call(parent.handle, 'box.reorder', child.handle, to);
+      b.call(parent.handle, reorder, child.handle, to);
       return;
     }
     if ((model === 'single' || model === 'scrolled') && parent.childCount > 0) {
@@ -141,16 +172,19 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
     child.parent = parent;
     parent.childCount++;
     b.call(parent.handle, model === 'scrolled' ? 'scrolled.add' : 'container.add', child.handle);
-    if (model === 'box') {
-      if (before) {
-        const at = b.call(parent.handle, 'container.indexOf', before.handle) as number;
-        b.call(parent.handle, 'box.reorder', child.handle, at);
-      }
-      applyChildProps(child, null);
+    if (reorder && before) {
+      const at = b.call(parent.handle, 'container.indexOf', before.handle) as number;
+      b.call(parent.handle, reorder, child.handle, at);
     }
+    if (model === 'box') applyChildProps(child, null);
   }
 
   function detach(parent: Instance, child: Instance) {
+    if (child.def.windowMenu) {
+      b.call(parent.handle, 'window.setMenu', null);
+      child.parent = null;
+      return;
+    }
     b.call(child.handle, 'widget.removeFromParent');
     child.parent = null;
     parent.childCount--;
@@ -159,12 +193,17 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
   }
 
   function destroyInstance(inst: Instance) {
+    inst.muted = true; // a late signal must not run a handler
+    if (inst.def.toplevel) forget(inst);
     destroying.add(inst.handle);
     try {
       b.destroy(inst.handle);
+      instances.delete(inst.handle);
     } finally {
       destroying.delete(inst.handle);
     }
+    for (const h of inst.extra) b.destroy(h);
+    inst.extra = [];
   }
 
   function addWindow(c: Container, win: Instance) {
@@ -173,6 +212,7 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
     }
     c.windows.add(win);
     win.container = c;
+    shown.push(win);
     b.call(win.handle, 'window.registerProgram');
     if (win.props.visible !== false) b.call(win.handle, 'widget.show');
   }
@@ -208,12 +248,14 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
       if (!def) throw new Error(`unknown element <${type}>; the known elements are ${Object.keys(ELEMENTS).join(', ')}`);
       const handle = b.create(gtypeOf(def));
       const inst: Instance = {
-        handle, type, def, props, parent: null, childCount: 0, signals: new Set(), isText: false, target: makeTarget(handle),
+        handle, type, def, props, parent: null, childCount: 0, signals: new Set(), isText: false, extra: [], muted: false, target: makeTarget(handle),
       };
+      instances.set(handle, inst);
       def.init?.(b, handle);
       if (def.toplevel) {
         b.connect(handle, 'destroy', () => {
           if (destroying.has(handle)) return;
+          forget(inst);
           const c = inst.container;
           if (!c) return;
           c.windows.delete(inst);
@@ -230,7 +272,7 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
       b.set(handle, 'label', text);
       b.call(handle, 'widget.show');
       return {
-        handle, type: '#text', def: ELEMENTS['gtk-label'], props: {}, parent: null, childCount: 0, signals: new Set(), isText: true, target: makeTarget(handle),
+        handle, type: '#text', def: ELEMENTS['gtk-label'], props: {}, parent: null, childCount: 0, signals: new Set(), isText: true, extra: [], muted: false, target: makeTarget(handle),
       };
     },
 
@@ -321,5 +363,5 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
       Function.prototype.bind.call(console[method], console, ...args),
   };
 
-  return { config, runDiscrete };
+  return { config, runDiscrete, windowHandle, muteInstance };
 }

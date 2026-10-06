@@ -7,6 +7,8 @@ interface FakeObject {
   parent: Handle | null;
   children: Handle[];
   destroyed: boolean;
+  /** For a window: the menu from window.setMenu. */
+  menu: Handle | null;
 }
 
 /** A bridge that keeps a widget tree in memory and records each operation. */
@@ -23,7 +25,7 @@ export function fakeBridge() {
   const bridge: Bridge = {
     create(type) {
       const h = next++;
-      objects.set(h, { type, props: {}, handlers: new Map(), parent: null, children: [], destroyed: false });
+      objects.set(h, { type, props: {}, handlers: new Map(), parent: null, children: [], destroyed: false, menu: null });
       ops.push(['create', type, h]);
       return h;
     },
@@ -61,7 +63,8 @@ export function fakeBridge() {
         }
         case 'container.indexOf':
           return o.children.indexOf(args[0] as Handle);
-        case 'box.reorder': {
+        case 'box.reorder':
+        case 'menu.reorder': {
           const c = args[0] as Handle;
           let pos = args[1] as number;
           o.children.splice(o.children.indexOf(c), 1);
@@ -75,6 +78,11 @@ export function fakeBridge() {
             list.splice(list.indexOf(h), 1);
             o.parent = null;
           }
+          return undefined;
+        case 'window.setMenu':
+          o.menu = (args[0] as Handle | null) ?? null;
+          return undefined;
+        case 'window.banner':
           return undefined;
         default:
           return undefined;
@@ -108,5 +116,6 @@ export function fakeBridge() {
     typeOf: (h: Handle) => obj(h).type,
     ofType: (type: string) => [...objects].filter(([, o]) => o.type === type && !o.destroyed).map(([h]) => h),
     isDestroyed: (h: Handle) => objects.get(h)!.destroyed,
+    menuOf: (h: Handle) => obj(h).menu,
   };
 }

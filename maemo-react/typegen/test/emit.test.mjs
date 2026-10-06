@@ -62,6 +62,22 @@ test('emit refuses an element whose class is missing', () => {
   expect(() => emit(DATA, { 'gtk-nope': ['GtkNope', 'none'] })).toThrow(/no class GtkNope/);
 });
 
+test('emit mixes the extension props into an element and writes their interfaces', () => {
+  const out = emit(DATA, { 'gtk-label': ['GtkLabel', 'text'] }, { 'gtk-label': 'RangeElementProps' });
+  expect(out).toContain('export interface ListRow {');
+  expect(out).toContain('export interface RangeElementProps {');
+  expect(out).toContain("  'gtk-label': GtkLabelProps & RangeElementProps & { children?: string | number | Array<string | number> };");
+});
+
+test('emit omits a class prop that an extension prop replaces', () => {
+  const data = {
+    gtk: '2.10.12',
+    classes: [{ name: 'GtkRange', parent: null, properties: [], signals: [{ name: 'change-value', params: [], returns: { kind: 'boolean' } }] }],
+  };
+  const out = emit(data, { 'gtk-range': ['GtkRange', 'none'] }, { 'gtk-range': 'RangeElementProps' });
+  expect(out).toContain("  'gtk-range': Omit<GtkRangeProps, 'onChangeValue'> & RangeElementProps & { children?: never };");
+});
+
 test('names and types', () => {
   expect(camel('hscrollbar-policy')).toBe('hscrollbarPolicy');
   expect(pascal('delete-event')).toBe('DeleteEvent');
