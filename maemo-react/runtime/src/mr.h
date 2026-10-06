@@ -37,6 +37,12 @@ typedef JSModuleDef *(*mr_module_init_fn)(JSContext *ctx, const char *name);
 void mr_register_module(const char *name, mr_module_init_fn init);
 void mr_loader_init(JSRuntime *rt);
 int mr_run_module_file(JSContext *ctx, const char *path);
+int mr_compile_file(JSContext *ctx, const char *path);
+
+/* bytecode.c */
+gchar *mr_bc_path(const char *js_path);
+uint8_t *mr_bc_read(const char *js_path, size_t *len);
+int mr_bc_write(const char *js_path, const uint8_t *buf, size_t len);
 
 /* app.c */
 void mr_app_set_args(int argc, char **argv);
