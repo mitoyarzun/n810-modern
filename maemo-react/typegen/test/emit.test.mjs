@@ -78,6 +78,19 @@ test('emit omits a class prop that an extension prop replaces', () => {
   expect(out).toContain("  'gtk-range': Omit<GtkRangeProps, 'onChangeValue'> & RangeElementProps & { children?: never };");
 });
 
+test('emit omits the model of a tree view and a combo box: the renderer owns it', () => {
+  const data = {
+    gtk: '2.10.12',
+    classes: [
+      { name: 'GtkTreeView', parent: null, properties: [{ name: 'model', writable: true, constructOnly: false, value: { kind: 'object' } }], signals: [] },
+      { name: 'GtkComboBox', parent: null, properties: [{ name: 'model', writable: true, constructOnly: false, value: { kind: 'object' } }], signals: [] },
+    ],
+  };
+  const out = emit(data, { 'gtk-tree-view': ['GtkTreeView', 'none'], 'gtk-combo-box': ['GtkComboBox', 'none'] }, { 'gtk-tree-view': 'ListElementProps', 'gtk-combo-box': 'ComboElementProps' });
+  expect(out).toContain("  'gtk-tree-view': Omit<GtkTreeViewProps, 'model'> & ListElementProps & { children?: never };");
+  expect(out).toContain("  'gtk-combo-box': Omit<GtkComboBoxProps, 'model'> & ComboElementProps & { children?: never };");
+});
+
 test('names and types', () => {
   expect(camel('hscrollbar-policy')).toBe('hscrollbarPolicy');
   expect(pascal('delete-event')).toBe('DeleteEvent');

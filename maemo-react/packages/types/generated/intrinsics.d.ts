@@ -511,8 +511,8 @@ export interface MaemoIntrinsicElements {
   'gtk-entry': GtkEntryProps & { children?: never };
   'gtk-hscale': Omit<GtkHScaleProps, 'onChangeValue'> & RangeElementProps & { children?: never };
   'gtk-vscale': Omit<GtkVScaleProps, 'onChangeValue'> & RangeElementProps & { children?: never };
-  'gtk-combo-box': GtkComboBoxProps & ComboElementProps & { children?: never };
-  'gtk-tree-view': GtkTreeViewProps & ListElementProps & { children?: never };
+  'gtk-combo-box': Omit<GtkComboBoxProps, 'model'> & ComboElementProps & { children?: never };
+  'gtk-tree-view': Omit<GtkTreeViewProps, 'model'> & ListElementProps & { children?: never };
   'gtk-scrolled-window': GtkScrolledWindowProps & { children?: ReactNode };
   'gtk-menu': GtkMenuProps & { children?: ReactNode };
   'gtk-menu-item': GtkMenuItemProps & { children?: ReactNode };

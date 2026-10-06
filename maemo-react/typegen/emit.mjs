@@ -87,6 +87,12 @@ export interface ComboElementProps {
 // Properties that the renderer manages, or that make no sense in JSX.
 const SKIP_PROPS = new Set(['parent', 'child', 'user-data']);
 
+// Per element: the renderer owns these properties (the extension makes the model).
+const SKIP_ELEMENT_PROPS = {
+  'gtk-tree-view': new Set(['model']),
+  'gtk-combo-box': new Set(['model']),
+};
+
 const CHILDREN = {
   node: 'children?: ReactNode',
   text: 'children?: string | number | Array<string | number>',
@@ -181,7 +187,10 @@ export function emit(data, elements = ELEMENTS, extra = EXTRA_PROPS) {
   for (const [el, [cls, model]] of Object.entries(elements)) {
     if (!names.has(cls)) throw new Error(`the typegen data has no class ${cls}`);
     // An extension prop replaces a class prop of the same name (onChangeValue of a range).
-    const clash = extra[el] ? extensionKeys(extra[el]).filter((k) => keysOf.get(cls).has(k)) : [];
+    const clashing = extra[el] ? extensionKeys(extra[el]).filter((k) => keysOf.get(cls).has(k)) : [];
+    // A prop that the renderer owns is also left out of the element.
+    const owned = [...(SKIP_ELEMENT_PROPS[el] ?? [])].map(camel).filter((k) => keysOf.get(cls).has(k));
+    const clash = [...new Set([...clashing, ...owned])];
     const base = clash.length ? `Omit<${cls}Props, ${clash.map((k) => `'${k}'`).join(' | ')}>` : `${cls}Props`;
     const mix = extra[el] ? ` & ${extra[el]}` : '';
     out.push(`  '${el}': ${base}${mix} & { ${CHILDREN[model]} };`);
