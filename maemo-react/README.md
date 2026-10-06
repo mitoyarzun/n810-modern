@@ -13,7 +13,11 @@ applications draw native GTK 2 and Hildon widgets. See
 
 ## Build and test
 
+Add the GTK and Hildon packages to the Diablo sysroot once, then check the
+environment:
+
 ```sh
+devhost/run.sh 'cd /work && MANIFEST=/repo/maemo-react/devhost/sysroot-gtk.manifest /repo/tools/mk-sysroot.sh /work/sysroot-diablo | tail -6'
 devhost/run.sh devhost/check-env.sh        # the environment is ready
 npm install
 npm run build:prelude
@@ -28,6 +32,7 @@ tablet and runs the tests under qemu-user with the Diablo libraries.
 ## Make an application
 
 ```sh
+npm install
 npm run build:cli
 npx maemo-react create ../my-app --id my-app --name "My App"
 cd ../my-app && npm install
@@ -35,10 +40,16 @@ npm run typecheck
 npm run deploy -- --host <tablet address>
 ```
 
+The packages are not on npm yet. Run `create` from this checkout. It writes
+`file:` dependencies with absolute paths to the `packages` folders of the
+checkout, so the checkout must stay where it is. `create` stops with an error
+when it does not find the packages.
+
 The tablet needs `maemo-react-runtime` once:
 `npx maemo-react deploy <path>/maemo-react-runtime_0.1.0_armel.deb --host <tablet address>`.
 Deploy uses SSH on port 2222 and `sudo gainroot`, so the tablet must be in
 R&D mode. The application appears in the Extras menu.
 
-See `examples/hello` (fetch over HTTPS) and `examples/bench` (the frame
+See `examples/hello` (fetch over HTTPS; `docs/hello-emulator.png` shows it in
+the emulator) and `examples/bench` (the frame
 benchmark). `docs/benchmarks.md` has the results from a real N810.

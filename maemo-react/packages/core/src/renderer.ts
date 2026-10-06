@@ -19,7 +19,13 @@ export interface Renderer {
 }
 
 export interface RendererOptions {
-  /** The user closed a window. Default: nothing. */
+  /**
+   * The user closed a window. Default: nothing.
+   * The React tree of the closed window stays mounted, and its handles are
+   * released. If this hook keeps the process alive, unmount the root of that
+   * window, or the next update fails with "invalid handle". Quit the
+   * application to keep the default behaviour safe.
+   */
   onWindowClosed?: () => void;
   /** An error that no error boundary caught. Default: console.error. */
   onError?: (error: unknown, componentStack: string) => void;

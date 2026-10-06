@@ -53,7 +53,9 @@ export function App() {
       const gtk: number[] = [];
       const paint: number[] = [];
       let i = 0;
+      let clock: ReturnType<typeof cpu> = null;
       const id = setInterval(() => {
+        if (i === count >> 1) clock = cpu(); // sample the clock in the middle of the loop
         bridgeTime();
         const t0 = performance.now();
         call(step.current!.handle, 'button.clicked'); // renders before it returns
@@ -67,7 +69,7 @@ export function App() {
         paint.push(t2 - t1);
         if (++i < count) return;
         clearInterval(id);
-        const result = { mode: m, n: count, cpu: cpu(), total: stat(total), js: stat(js), gtk: stat(gtk), paint: stat(paint) };
+        const result = { mode: m, n: count, cpu: clock, total: stat(total), js: stat(js), gtk: stat(gtk), paint: stat(paint) };
         console.log('BENCH ' + JSON.stringify(result));
         setReport(
           `${m}: click to paint ${result.total.median} ms median ` +
