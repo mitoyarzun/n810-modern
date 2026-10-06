@@ -129,8 +129,10 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
         }
         continue;
       }
-      if (prev && key in prev && prev[key] === value) continue;
       const prop = kebab(key);
+      // A sync prop can differ in GTK although React did not change it: the user changed the widget.
+      // Compare with GTK for these props, so a re-render puts the React value back.
+      if (!SYNC_PROPS.has(prop) && prev && key in prev && prev[key] === value) continue;
       if (value === undefined) {
         if (prev && key in prev) quiet(inst, () => b.reset(inst.handle, prop));
         continue;
@@ -216,8 +218,9 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
       for (const h of inst.extra) {
         try {
           b.destroy(h);
-        } catch {
-          // GTK can destroy an extra with its widget. Ignore the error.
+        } catch (e) {
+          // GTK can destroy an extra with its widget; destroy returns with no error then.
+          console.error(`maemo-react: cannot destroy the extra handle ${h}`, e);
         }
       }
       inst.extra = [];
@@ -237,7 +240,7 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
 
   const config = {
     rendererPackageName: '@maemo-react/core',
-    rendererVersion: '0.1.0',
+    rendererVersion: '0.2.0',
     extraDevToolsConfig: null,
     supportsMutation: true,
     supportsPersistence: false,
@@ -280,7 +283,13 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
           if (c.windows.size === 0) hooks.onWindowClosed();
         });
       }
-      applyProps(inst, null, props);
+      try {
+        applyProps(inst, null, props);
+      } catch (e) {
+        // Do not leave a live widget that React does not know. Destroy it, then rethrow.
+        destroyInstance(inst);
+        throw e;
+      }
       if (!def.toplevel && props.visible !== false) b.call(handle, 'widget.show');
       return inst;
     },

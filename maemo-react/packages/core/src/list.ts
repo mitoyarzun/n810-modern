@@ -197,12 +197,13 @@ export const LIST_EXT: ElementExt = {
     else if (prev && prev.columns !== next.columns) checkColumns(b, st, columns);
     // A removed row can change the selection. Do not report it inside the
     // commit: React must not get a state change here. Report it after.
+    const was = inst.muted;
     inst.muted = true;
     try {
       if (!prev || prev.data !== next.data) applyData(b, st, data);
       if (next.selected !== undefined) applySelected(b, inst, st, next.selected as string | null);
     } finally {
-      inst.muted = false;
+      inst.muted = was;
     }
     const state = st;
     queueMicrotask(() => {

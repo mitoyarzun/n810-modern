@@ -26,7 +26,7 @@ export const RANGE_EXT: ElementExt = {
     }
     const rangeChanged = !prev || num(prev.min, 0) !== min || num(prev.max, 100) !== max;
     const stepChanged = !prev || num(prev.step, 1) !== step;
-    const value = typeof next.value === 'number' ? Math.min(max, Math.max(min, next.value)) : null;
+    const value = typeof next.value === 'number' && Number.isFinite(next.value) ? Math.min(max, Math.max(min, next.value)) : null;
     const was = inst.muted;
     inst.muted = true; // GTK clamps the value in setRange, and emits value-changed; the user did not do that
     try {
@@ -47,14 +47,15 @@ export const COMBO_EXT: ElementExt = {
   update(ctx: ExtContext, inst: ExtInstance, prev: Props | null, next: Props) {
     const b = ctx.bridge;
     const items = (next.items ?? []) as readonly string[];
-    if (prev && sameItems(prev.items, items)) return;
+    if (prev && sameItems(prev.items ?? [], items)) return;
+    const was = inst.muted;
     inst.muted = true; // new rows reset the active row; that is not a user change
     try {
       b.call(inst.handle, 'comboBox.setItems', items);
       // Apply active again now: the generic loop sees no change in the prop.
       if (typeof next.active === 'number') b.set(inst.handle, 'active', next.active);
     } finally {
-      inst.muted = false;
+      inst.muted = was;
     }
   },
 };

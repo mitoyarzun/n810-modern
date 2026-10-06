@@ -83,6 +83,14 @@ describe('List: mount', () => {
     u.renderer.render(view([...rows(1), ...rows(1)]));
     expect(u.errors.join()).toMatch(/the key 'e0' is in the data twice/);
   });
+
+  test('an error in the create leaves no live handle', () => {
+    const t = setup();
+    t.renderer.render(view([], {}, []));
+    expect(t.errors.join()).toMatch(/<List> needs at least one column/);
+    const live = [...t.objects.values()].filter((o) => !o.destroyed && o.type !== 'HildonWindow' && o.type !== 'GtkScrolledWindow');
+    expect(live).toEqual([]);
+  });
 });
 
 describe('List: updates', () => {

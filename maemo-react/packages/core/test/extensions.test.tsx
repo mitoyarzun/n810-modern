@@ -162,3 +162,72 @@ describe('ComboBox (gtk-combo-box)', () => {
     expect(got).toEqual([0]);
   });
 });
+
+describe('a controlled value goes back to GTK when the handler keeps the state', () => {
+  const cases: Array<[string, string, unknown, unknown]> = [
+    ['gtk-toggle-button', 'GtkToggleButton', false, true],
+    ['gtk-check-button', 'GtkCheckButton', false, true],
+    ['gtk-combo-box', 'GtkComboBox', 0, 1],
+  ];
+  test.each(cases)('%s', (el, gtype, kept, changed) => {
+    const t = setup();
+    const got: unknown[] = [];
+    const Tag = el as 'gtk-toggle-button';
+    const tree = (label: string) => (
+      <hildon-window>
+        <gtk-vbox>
+        <gtk-label>{label}</gtk-label>
+        {el === 'gtk-combo-box' ? (
+          <gtk-combo-box items={['a', 'b']} active={kept as number} onChanged={(target) => got.push(target.get('active'))} />
+        ) : (
+          <Tag active={kept as boolean} onToggled={(target) => got.push(target.get('active'))} />
+        )}
+        </gtk-vbox>
+      </hildon-window>
+    );
+    const root = t.renderer.render(tree('one'));
+    const [w] = t.ofType(gtype);
+    // The user changes the widget; the handler runs and keeps the React state.
+    t.poke(w, 'active', changed);
+    t.emit(w, el === 'gtk-combo-box' ? 'changed' : 'toggled');
+    expect(got).toEqual([changed]);
+    // Any re-render puts the React value back, and no handler runs for it.
+    root.render(tree('two'));
+    expect(t.props(w).active).toBe(kept);
+    expect(got).toEqual([changed]);
+    expect(t.errors).toEqual([]);
+  });
+});
+
+describe('extension edge cases', () => {
+  test('a Scale value of NaN is absent: no setValue on any update', () => {
+    const t = setup();
+    const scale = (l: string) => (
+      <hildon-window>
+        <gtk-vbox>
+          <gtk-label>{l}</gtk-label>
+          <gtk-hscale value={NaN} />
+        </gtk-vbox>
+      </hildon-window>
+    );
+    const root = t.renderer.render(scale('a'));
+    root.render(scale('b'));
+    expect(t.ops.filter((o) => o[2] === 'range.setValue')).toEqual([]);
+  });
+
+  test('a ComboBox with no items does not call setItems on an update', () => {
+    const t = setup();
+    const combo = (l: string) => (
+      <hildon-window>
+        <gtk-vbox>
+          <gtk-label>{l}</gtk-label>
+          <gtk-combo-box />
+        </gtk-vbox>
+      </hildon-window>
+    );
+    const root = t.renderer.render(combo('a'));
+    const from = t.ops.length;
+    root.render(combo('b'));
+    expect(t.ops.slice(from).filter((o) => o[2] === 'comboBox.setItems')).toEqual([]);
+  });
+});
