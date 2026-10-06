@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <gtk/gtk.h>
 #ifdef MR_HILDON
+#include <hildon/hildon-banner.h>
 #include <hildon/hildon-program.h>
 #include <hildon/hildon-window.h>
 #endif
@@ -422,6 +423,161 @@ static JSValue h_column_add_attribute(JSContext *ctx, GObject *o, int argc, JSVa
     return JS_UNDEFINED;
 }
 
+/* Read argument i as a double. */
+static int arg_double(JSContext *ctx, int argc, JSValueConst *argv, int i, const char *helper, double *out)
+{
+    if (i >= argc || !JS_IsNumber(argv[i]) || JS_ToFloat64(ctx, out, argv[i])) {
+        JS_ThrowTypeError(ctx, "%s: argument %d must be a number", helper, i + 1);
+        return -1;
+    }
+    return 0;
+}
+
+static JSValue h_range_set_range(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    double lo, hi;
+    if (arg_double(ctx, argc, argv, 0, "range.setRange", &lo) || arg_double(ctx, argc, argv, 1, "range.setRange", &hi))
+        return JS_EXCEPTION;
+    if (!(lo < hi)) /* gtk_range_set_range prints a critical warning otherwise */
+        return JS_ThrowRangeError(ctx, "range.setRange: min must be less than max");
+    gtk_range_set_range(GTK_RANGE(o), lo, hi);
+    return JS_UNDEFINED;
+}
+
+static JSValue h_range_set_increments(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    double step, page;
+    if (arg_double(ctx, argc, argv, 0, "range.setIncrements", &step) || arg_double(ctx, argc, argv, 1, "range.setIncrements", &page))
+        return JS_EXCEPTION;
+    gtk_range_set_increments(GTK_RANGE(o), step, page);
+    return JS_UNDEFINED;
+}
+
+static JSValue h_range_set_value(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    double v;
+    if (arg_double(ctx, argc, argv, 0, "range.setValue", &v))
+        return JS_EXCEPTION;
+    gtk_range_set_value(GTK_RANGE(o), v); /* clamps to the range */
+    return JS_UNDEFINED;
+}
+
+static JSValue h_range_get_value(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    return JS_NewFloat64(ctx, gtk_range_get_value(GTK_RANGE(o)));
+}
+
+static JSValue h_combo_set_items(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    GtkComboBox *combo = GTK_COMBO_BOX(o);
+    GtkTreeModel *model = gtk_combo_box_get_model(combo);
+    uint32_t n, i;
+    int bad = 0;
+    if (arg_array_length(ctx, argc, argv, 0, "comboBox.setItems", &n))
+        return JS_EXCEPTION;
+    if (!model || !GTK_IS_LIST_STORE(model) || gtk_tree_model_get_n_columns(model) != 1
+        || gtk_tree_model_get_column_type(model, 0) != G_TYPE_STRING) {
+        /* What gtk_combo_box_new_text does. g_object_new made this combo box
+           without a model, and GTK 2.10 has no GtkComboBoxText. */
+        GtkListStore *store = gtk_list_store_new(1, G_TYPE_STRING);
+        GtkCellRenderer *cell = gtk_cell_renderer_text_new();
+        gtk_combo_box_set_model(combo, GTK_TREE_MODEL(store));
+        g_object_unref(store);
+        gtk_cell_layout_clear(GTK_CELL_LAYOUT(combo));
+        gtk_cell_layout_pack_start(GTK_CELL_LAYOUT(combo), cell, TRUE);
+        gtk_cell_layout_add_attribute(GTK_CELL_LAYOUT(combo), cell, "text", 0);
+    } else {
+        /* GTK 2.10 does not emit "changed" when the clear drops the active row.
+           Reset the active row first, so the signal fires. */
+        gtk_combo_box_set_active(combo, -1);
+        gtk_list_store_clear(GTK_LIST_STORE(model));
+    }
+    for (i = 0; i < n && !bad; i++) {
+        JSValue item = JS_GetPropertyUint32(ctx, argv[0], i);
+        const char *s = JS_IsString(item) ? JS_ToCString(ctx, item) : NULL;
+        if (s)
+            gtk_combo_box_append_text(combo, s);
+        else {
+            JS_ThrowTypeError(ctx, "comboBox.setItems: item %u is not a string", i);
+            bad = 1;
+        }
+        if (s)
+            JS_FreeCString(ctx, s);
+        JS_FreeValue(ctx, item);
+    }
+    return bad ? JS_EXCEPTION : JS_UNDEFINED;
+}
+
+static JSValue h_combo_active_text(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    gchar *s = gtk_combo_box_get_active_text(GTK_COMBO_BOX(o));
+    JSValue r = s ? JS_NewString(ctx, s) : JS_NULL;
+    g_free(s);
+    return r;
+}
+
+static JSValue h_menu_reorder(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    GtkWidget *child = arg_widget(ctx, argc, argv, 0, "menu.reorder");
+    int32_t pos;
+    if (!child)
+        return JS_EXCEPTION;
+    if (arg_int(ctx, argc, argv, 1, "menu.reorder", &pos))
+        return JS_EXCEPTION;
+    gtk_menu_reorder_child(GTK_MENU(o), child, pos); /* a negative position appends */
+    return JS_UNDEFINED;
+}
+
+/* The desktop dev host has no Hildon menu key: the window menu pops up on a
+   right click in the window. */
+static gboolean popup_window_menu(GtkWidget *w, GdkEventButton *ev, gpointer data)
+{
+    GtkWidget *menu = g_object_get_data(G_OBJECT(w), "mr-menu");
+    if (!menu || ev->button != 3)
+        return FALSE;
+    gtk_menu_popup(GTK_MENU(menu), NULL, NULL, NULL, NULL, ev->button, ev->time);
+    return TRUE;
+}
+
+static JSValue h_window_set_menu(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    GtkWidget *menu = NULL;
+    if (argc >= 1 && !JS_IsNull(argv[0]) && !JS_IsUndefined(argv[0])) {
+        if (!(menu = arg_widget(ctx, argc, argv, 0, "window.setMenu")))
+            return JS_EXCEPTION;
+        if (!GTK_IS_MENU(menu))
+            return JS_ThrowTypeError(ctx, "window.setMenu: expected a GtkMenu, got a %s", G_OBJECT_TYPE_NAME(menu));
+    }
+#ifdef MR_HILDON
+    if (HILDON_IS_WINDOW(o)) {
+        hildon_window_set_menu(HILDON_WINDOW(o), menu ? GTK_MENU(menu) : NULL);
+        return JS_UNDEFINED;
+    }
+#endif
+    if (!g_object_get_data(o, "mr-menu-press")) {
+        gtk_widget_add_events(GTK_WIDGET(o), GDK_BUTTON_PRESS_MASK);
+        g_signal_connect(o, "button-press-event", G_CALLBACK(popup_window_menu), NULL);
+        g_object_set_data(o, "mr-menu-press", GINT_TO_POINTER(1));
+    }
+    g_object_set_data(o, "mr-menu", menu);
+    return JS_UNDEFINED;
+}
+
+static JSValue h_window_banner(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    const char *text;
+    if (argc < 1 || !JS_IsString(argv[0]))
+        return JS_ThrowTypeError(ctx, "window.banner: give the text");
+    text = JS_ToCString(ctx, argv[0]);
+#ifdef MR_HILDON
+    hildon_banner_show_information(GTK_WIDGET(o), NULL, text);
+#else
+    fprintf(stderr, "banner: %s\n", text);
+#endif
+    JS_FreeCString(ctx, text);
+    return JS_UNDEFINED;
+}
+
 static JSValue h_object_emit(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
 {
     const char *name;
@@ -504,6 +660,15 @@ static const struct {
     { "treeView.renderer", gtk_tree_view_get_type, h_tree_view_renderer, FALSE },
     { "column.pack", gtk_tree_view_column_get_type, h_column_pack, FALSE },
     { "column.addAttribute", gtk_tree_view_column_get_type, h_column_add_attribute, FALSE },
+    { "range.setRange", gtk_range_get_type, h_range_set_range, TRUE },
+    { "range.setIncrements", gtk_range_get_type, h_range_set_increments, FALSE },
+    { "range.setValue", gtk_range_get_type, h_range_set_value, TRUE },
+    { "range.getValue", gtk_range_get_type, h_range_get_value, FALSE },
+    { "comboBox.setItems", gtk_combo_box_get_type, h_combo_set_items, TRUE },
+    { "comboBox.activeText", gtk_combo_box_get_type, h_combo_active_text, FALSE },
+    { "menu.reorder", gtk_menu_get_type, h_menu_reorder, FALSE },
+    { "window.setMenu", gtk_window_get_type, h_window_set_menu, FALSE },
+    { "window.banner", gtk_window_get_type, h_window_banner, FALSE },
     { "object.emit", object_type, h_object_emit, TRUE },
 };
 
