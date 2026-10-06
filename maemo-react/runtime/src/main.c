@@ -51,6 +51,23 @@ static int compile_files(int argc, char **argv)
     return rc;
 }
 
+/* The prelude: $MR_PRELUDE, or ../lib/maemo-react/prelude.js beside the binary. */
+static gchar *prelude_path(void)
+{
+    const char *env = g_getenv("MR_PRELUDE");
+    gchar *exe, *dir, *path;
+    if (env)
+        return g_strdup(env);
+    exe = g_file_read_link("/proc/self/exe", NULL);
+    if (!exe)
+        return NULL;
+    dir = g_path_get_dirname(exe);
+    path = g_build_filename(dir, "..", "lib", "maemo-react", "prelude.js", NULL);
+    g_free(exe);
+    g_free(dir);
+    return path;
+}
+
 int main(int argc, char **argv)
 {
     int first = 1;
@@ -91,6 +108,16 @@ int main(int argc, char **argv)
     register_modules();
     mr_app_set_args(argc - first, argv + first);
 
+    {
+        gchar *prelude = prelude_path();
+        if (!prelude || !g_file_test(prelude, G_FILE_TEST_EXISTS)) {
+            fprintf(stderr, "maemo-react-host: no prelude at %s\n", prelude ? prelude : "(unknown)");
+            return 1;
+        }
+        if (mr_run_module_file(mr_ctx, prelude) < 0)
+            return 1;
+        g_free(prelude);
+    }
     if (mr_run_module_file(mr_ctx, argv[first]) < 0)
         return 1;
     if (!mr_quit_requested())

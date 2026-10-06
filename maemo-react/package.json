@@ -2,6 +2,7 @@
   "name": "maemo-react-workspace",
   "private": true,
   "type": "module",
+  "workspaces": ["prelude", "packages/*", "examples/*"],
   "scripts": {
     "build:prelude": "npm run build -w @maemo-react/prelude",
     "build:test-bundles": "node runtime/test/build-bundles.mjs",

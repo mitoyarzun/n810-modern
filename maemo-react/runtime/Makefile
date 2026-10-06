@@ -33,7 +33,16 @@ HOST_CFLAGS := $(CFLAGS) -std=gnu99 -Wall -Wno-unused-parameter -Wno-deprecated-
                -I$(QJS) -Isrc $(GTK_CFLAGS) $(CURL_CFLAGS) $(DEFS) \
                -DMR_QJS_VERSION=\"$(QJS_VERSION)\"
 
-all: $(HOST)
+PRELUDE := $(BUILD)/lib/maemo-react/prelude.js
+
+all: $(HOST) $(PRELUDE)
+
+$(PRELUDE): ../prelude/dist/prelude.js
+	@mkdir -p $(@D)
+	cp $< $@
+
+../prelude/dist/prelude.js:
+	@echo "no prelude/dist/prelude.js -- run 'npm run build:prelude' on the development computer"; exit 1
 
 $(BUILD)/qjs/%.o: $(QJS)/%.c
 	@mkdir -p $(@D)
