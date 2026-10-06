@@ -34,6 +34,7 @@ static void register_modules(void)
     mr_bridge_init();
     mr_register_module("maemo:gobject", mr_init_gobject);
     mr_register_module("maemo:debug", mr_init_debug);
+    mr_register_module("maemo:http", mr_init_http);
 }
 
 /* --compile needs no display: package scripts run it over SSH. */

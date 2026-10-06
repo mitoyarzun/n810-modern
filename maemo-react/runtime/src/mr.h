@@ -84,4 +84,7 @@ JSValue mr_call_helper(JSContext *ctx, GObject *o, const char *name, int argc, J
 /* debug.c */
 JSModuleDef *mr_init_debug(JSContext *ctx, const char *name);
 
+/* http.c */
+JSModuleDef *mr_init_http(JSContext *ctx, const char *name);
+
 #endif

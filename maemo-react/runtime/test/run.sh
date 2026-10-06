@@ -15,6 +15,14 @@ HOST=build/$TARGET/bin/maemo-react-host
 export DISPLAY=:99
 pgrep -x Xvfb >/dev/null || { Xvfb :99 -screen 0 800x480x16 >/dev/null 2>&1 & sleep 1; }
 
+# A local HTTPS server for the http and fetch tests.
+CERT=/tmp/mr-test-cert.pem
+KEY=/tmp/mr-test-key.pem
+[ -f "$CERT" ] || openssl req -x509 -newkey rsa:2048 -nodes -keyout "$KEY" -out "$CERT" \
+  -days 30 -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1 2>/dev/null
+pgrep -f 'server/server.py 8443' >/dev/null || { python3 test/server/server.py 8443 "$CERT" "$KEY" & sleep 1; }
+export MR_CA_BUNDLE="$CERT"
+
 if [ "$TARGET" = diablo ]; then
   HOST_RUN="qemu-arm -L /work/sysroot-diablo -E LD_LIBRARY_PATH=/work/out/opt/n810-modern/lib $PWD/$HOST"
 else
