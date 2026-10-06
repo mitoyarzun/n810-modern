@@ -284,7 +284,7 @@ maemo-react/
 | --- | --- | --- |
 | M0 | Skeleton: layout, Makefile on `tools/env.sh`, vendored QuickJS, desktop dev host container, qemu-user test runner. | A C host runs `console.log` from JavaScript on the desktop host, under qemu-user and in the emulator. |
 | M1 | First vertical slice: runtime, the full bridge, React 19 renderer, the six M1 components, `fetch`, `URL`, `TextEncoder`, first `typegen` output, CLI `create`, `build`, `package`, `deploy`, test levels 1 and 2. | A `hello` application, installed as a `.deb` by the CLI, fetches JSON over HTTPS and shows it in the emulator and on the tablet. Benchmark numbers are recorded. |
-| M2 | Components: the M2 widgets, `List`, the Hildon components, the `style` subset, the error screen, `dev`, the test socket. | A demo application uses every component. End-to-end tests pass on all three targets. |
+| M2 | Components: `List` first, then the other M2 widgets, the Hildon components, the `style` subset, the error screen, `dev`, the test socket. | A demo application uses every component. End-to-end tests pass on all three targets. |
 | M3 | Platform modules: `WebSocket`, `maemo:net`, `maemo:fs`, `maemo:system`, `maemo:notify`, `localStorage`, `crypto`, the conformance test. | Each module has tests on the tablet and complete `.d.ts` files. |
 | M4 | Device modules: `maemo:gps`, `maemo:dbus`, `maemo:audio`. | A GPS position, a D-Bus call and MP3 playback work on the tablet. |
 | M5 | Showcase: a podcast player (own spec). | Subscribe to a feed, download an episode to `MyDocs`, play it, and resume at the saved position, on the tablet. |
@@ -296,7 +296,8 @@ The first implementation plan covers M0 and M1 only.
 
 | Risk | Plan |
 | --- | --- |
-| The real tablet is slower than the emulator by an unknown factor. | Run the M1 benchmarks on the tablet before M2 starts. If a 200-row box update is too slow, `List` (on `GtkTreeView`) is the answer, and box-based lists get a documented limit. |
+| Lists made of boxes are slow on the tablet: 580 ms for each update of 200 rows (appendix A). | Move `List` (on `GtkTreeView`) to the start of M2. In M1, measure how much of the update time is QuickJS and how much is GTK. Document a row limit for box-based lists. |
+| The emulator is about 10 times faster than the tablet. | Take time measurements only on the tablet. Memory measurements from the emulator are valid. |
 | React 19 has not run on QuickJS yet. | The first M1 task renders the probe counter with React 19. If it fails, use React 18.3, which the probe proved. |
 | `typegen` needs GTK classes at runtime. | Run it under qemu-user with Xvfb, as in the LVGLJS probe. The emulator is the fallback. |
 | curl multi on GLib fd watches is new code. | Test it under qemu-user against a local HTTPS server, with timeouts and aborts. |
@@ -304,21 +305,29 @@ The first implementation plan covers M0 and M1 only.
 
 ## Appendix A: probe results (2026-10-06)
 
-Both probes ran on the real Diablo firmware in QEMU. The tablet was not on the
-network, so there are no hardware numbers yet.
+Both probes ran on the real Diablo firmware in QEMU, and then on a real N810
+(RX-44, Diablo-Turbo, the n810-modern PREEMPT backport kernel).
 
 ### React + QuickJS + GTK 2 (the chosen base)
 
 React 18.3, `react-reconciler` 0.29, QuickJS 2025-09-13, Hildon window.
 
-| Measure | Counter | 200-row list |
-| --- | --- | --- |
-| Start to window shown (bytecode) | 163 ms | 310 ms |
-| Start to window shown (source) | 355 ms | 449 ms |
-| One state update (median) | 0.55 ms | 53–57 ms |
-| Resident memory | 7.0 MB | 8.0–8.4 MB |
+| Measure | Counter, N810 | 200-row list, N810 | Counter, emulator | 200-row list, emulator |
+| --- | --- | --- | --- | --- |
+| `gtk_init` + Hildon window | 375 ms | 375 ms | 62 ms | 62 ms |
+| Bytecode load | 40 ms | 40 ms | 5 ms | 5 ms |
+| Start to first render (bytecode) | 494 ms | 1660 ms | 134 ms | 176 ms |
+| Start to first render (source) | 1290 ms | 2420 ms | 318 ms | 322 ms |
+| Start to window shown (bytecode) | 632 ms | 2890 ms | 163 ms | 310 ms |
+| One state update (median) | 6.0 ms | 580 ms | 0.55 ms | 53–57 ms |
+| Resident memory | 7.0 MB | 8.4 MB | 7.0 MB | 8.4 MB |
 
-GTK and Hildon use 4 MB of the resident memory before JavaScript starts.
+- The emulator is about 10 times faster than the tablet. Memory is the same.
+- GTK and Hildon use 4 MB of the resident memory before JavaScript starts.
+- Parsing the 108 KB bundle from source takes 900 ms on the tablet. Loading
+  its bytecode takes 40 ms.
+- A counter-style update (6 ms) is well inside one 60 Hz frame. A 200-row list
+  made of boxes is too slow, which is why `List` uses `GtkTreeView`.
 
 ### LVGLJS (rejected)
 
@@ -331,11 +340,15 @@ It runs on the stock Diablo kernel after these changes:
 - a `libstdc++` config edit and 6 glibc shims for the C++14 code,
 - an SDL 1.2 display driver.
 
-| Measure (same qemu-user run) | GTK probe | LVGLJS |
+| Measure | GTK probe | LVGLJS |
 | --- | --- | --- |
-| Counter update (median) | 0.42 ms | 1.6 ms |
-| 200-row list update (median) | 40 ms | 109 ms (constant styles) |
-| Peak memory, system emulator | 7.0 / 8.4 MB | 8.5 / 9.8 MB |
+| Counter update (median), N810 | 6.0 ms | 24 ms |
+| 200-row list update (median), N810 | 580 ms | 1650 ms (constant styles) |
+| 200-row list first render, N810 | 1.2 s | 3.3 s |
+| Start to bundle evaluated, N810 | 0.49 s (bytecode) | 1.7 s (source) |
+| Peak memory (counter / list), N810 | 7.0 / 8.4 MB | 8.6 / 9.9 MB |
+| Counter update (median), qemu-user | 0.42 ms | 1.6 ms |
+| 200-row list update (median), qemu-user | 40 ms | 109 ms |
 
 Most of these changes cannot go upstream. libuv requires Linux 3.10, and the
 compat layer is for one platform. Ideas from LVGLJS that maemo-react keeps:
