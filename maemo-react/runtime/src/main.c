@@ -43,6 +43,7 @@ static int compile_files(int argc, char **argv)
     int i, rc = 0;
     mr_rt = JS_NewRuntime();
     JS_SetStripInfo(mr_rt, JS_STRIP_SOURCE);
+    JS_SetMaxStackSize(mr_rt, 1024 * 1024); /* the same as a normal run; a large bundle needs it */
     mr_ctx = JS_NewContext(mr_rt);
     mr_loop_init(mr_rt);
     register_modules();

@@ -115,7 +115,7 @@ describe('create and package', () => {
     expect(desktop).toContain('Exec=/opt/n810-modern/bin/maemo-react-host /opt/n810-modern/share/maemo-react/apps/my-app/app.js');
     expect(existsSync(join(data, 'usr/share/icons/hicolor/64x64/hildon/my-app.png'))).toBe(true);
     const control = untar(gunzipSync(members[1].data));
-    expect(readFileSync(join(control, 'control'), 'utf8')).toContain('Depends: maemo-react-runtime (>= 0.1.0)');
+    expect(readFileSync(join(control, 'control'), 'utf8')).toContain('Depends: maemo-react-runtime (>= 0.2.0)');
     expect(readFileSync(join(control, 'postinst'), 'utf8')).toContain('--compile /opt/n810-modern/share/maemo-react/apps/my-app/app.js');
     expect(readFileSync(join(control, 'postinst'), 'utf8')).toContain('bytecode compile failed for /opt/n810-modern/share/maemo-react/apps/my-app/app.js');
     expect(existsSync(join(data, 'usr/share/icons/hicolor/26x26/hildon/my-app.png'))).toBe(false);

@@ -52,6 +52,15 @@ static void number_range(GParamSpec *ps, GType ft, double *lo, double *hi)
     }
 }
 
+/* The fundamental type that decides the conversion. An interface with GObject
+   as a prerequisite, for example GtkTreeModel, holds an object. */
+static GType convert_kind(GType t)
+{
+    if (G_TYPE_IS_INTERFACE(t) && g_type_is_a(t, G_TYPE_OBJECT))
+        return G_TYPE_OBJECT;
+    return G_TYPE_FUNDAMENTAL(t);
+}
+
 static int to_number(JSContext *ctx, JSValueConst v, GValue *out, GParamSpec *ps, const char *what)
 {
     GType ft = G_TYPE_FUNDAMENTAL(G_VALUE_TYPE(out));
@@ -158,7 +167,7 @@ static int to_flags(JSContext *ctx, JSValueConst v, GValue *out, const char *wha
 
 int mr_js_to_gvalue(JSContext *ctx, JSValueConst v, GValue *out, GParamSpec *ps, const char *what)
 {
-    switch (G_TYPE_FUNDAMENTAL(G_VALUE_TYPE(out))) {
+    switch (convert_kind(G_VALUE_TYPE(out))) {
     case G_TYPE_BOOLEAN:
         if (!JS_IsBool(v)) {
             JS_ThrowTypeError(ctx, "%s: expected a boolean", what);
@@ -236,7 +245,7 @@ int mr_js_to_gvalue(JSContext *ctx, JSValueConst v, GValue *out, GParamSpec *ps,
 
 JSValue mr_gvalue_to_js(JSContext *ctx, const GValue *v, int strict)
 {
-    switch (G_TYPE_FUNDAMENTAL(G_VALUE_TYPE(v))) {
+    switch (convert_kind(G_VALUE_TYPE(v))) {
     case G_TYPE_BOOLEAN: return JS_NewBool(ctx, g_value_get_boolean(v));
     case G_TYPE_CHAR: return JS_NewInt32(ctx, g_value_get_char(v));
     case G_TYPE_UCHAR: return JS_NewInt32(ctx, g_value_get_uchar(v));

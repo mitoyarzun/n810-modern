@@ -5,7 +5,7 @@ import { join } from 'node:path';
 export const PREFIX = '/opt/n810-modern';
 export const HOST = `${PREFIX}/bin/maemo-react-host`;
 export const APPS = `${PREFIX}/share/maemo-react/apps`;
-export const RUNTIME_DEPENDS = 'maemo-react-runtime (>= 0.1.0)';
+export const RUNTIME_DEPENDS = 'maemo-react-runtime (>= 0.2.0)';
 
 export interface AppManifest {
   /** The Debian package name: a-z, 0-9, "+", "-" and ".". */

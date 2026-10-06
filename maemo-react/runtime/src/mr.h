@@ -5,7 +5,7 @@
 #include <glib-object.h>
 #include "quickjs.h"
 
-#define MR_VERSION "0.1.0"
+#define MR_VERSION "0.2.0"
 
 #ifdef MR_HILDON
 #define MR_PLATFORM "hildon"
@@ -63,6 +63,7 @@ GObject *mr_handle_object(int32_t h);
 int32_t mr_handle_of(GObject *obj);
 GObject *mr_arg_object(JSContext *ctx, JSValueConst v);
 int mr_bridge_handle_count(void);
+int32_t mr_handle_for(GObject *obj);
 
 /* closure.c */
 GClosure *mr_closure_new(JSContext *ctx, JSValueConst fn);

@@ -105,4 +105,18 @@ test('destroy is idempotent, and the handle is then invalid', () => {
   assertThrows(() => get(l, 'label'), /invalid handle/);
 });
 
+test('an interface property takes a handle of an object that implements it', () => {
+  const view = create('GtkTreeView');
+  const store = create('GtkListStore');
+  const label = create('GtkLabel');
+  set(view, 'model', store);
+  assertEqual(get(view, 'model'), store);
+  assertThrows(() => set(view, 'model', label), /GtkTreeView.model: expected a GtkTreeModel, got a GtkLabel/);
+  set(view, 'model', null);
+  assertEqual(get(view, 'model'), null);
+  destroy(view);
+  destroy(store);
+  destroy(label);
+});
+
 await run();

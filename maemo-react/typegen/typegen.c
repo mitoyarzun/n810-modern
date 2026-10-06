@@ -31,6 +31,8 @@ static void json_string(const char *s)
 
 static const char *kind_of(GType t)
 {
+    if (G_TYPE_IS_INTERFACE(t) && g_type_is_a(t, G_TYPE_OBJECT))
+        return "object"; /* an interface with GObject as a prerequisite, for example GtkTreeModel */
     if (t == GDK_TYPE_COLOR)
         return "color";
     switch (G_TYPE_FUNDAMENTAL(t)) {

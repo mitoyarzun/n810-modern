@@ -50,6 +50,17 @@ static int32_t add_handle(GObject *obj)
     return h;
 }
 
+/* The handle of obj; a new one, with a new reference, when it has none. For
+   objects that GTK made itself, for example a GtkTreeSelection. */
+int32_t mr_handle_for(GObject *obj)
+{
+    int32_t h = mr_handle_of(obj);
+    if (h)
+        return h;
+    g_object_ref(obj);
+    return add_handle(obj);
+}
+
 /* Remove the handle of obj and give back the table's reference. */
 static void release(GObject *obj)
 {
@@ -197,7 +208,9 @@ static JSValue js_destroy(JSContext *ctx, JSValueConst this_val, int argc, JSVal
     g_object_ref(o);
     if (GTK_IS_CONTAINER(o))
         gtk_container_forall(GTK_CONTAINER(o), release_tree, NULL);
-    if (GTK_IS_WIDGET(o) && GTK_WIDGET_TOPLEVEL(GTK_WIDGET(o)))
+    /* A GtkMenu lives in its own popup window, which holds a reference to it.
+       Only gtk_widget_destroy frees both. */
+    if (GTK_IS_WIDGET(o) && (GTK_WIDGET_TOPLEVEL(GTK_WIDGET(o)) || GTK_IS_MENU(o)))
         gtk_widget_destroy(GTK_WIDGET(o));
     release(o);
     g_object_unref(o);
