@@ -54,8 +54,15 @@ export function fakeBridge() {
       return h;
     },
     set(h, prop, value) {
-      obj(h).props[prop] = value;
+      const o = obj(h);
+      const old = o.props[prop];
+      o.props[prop] = value;
       ops.push(['set', h, prop, value]);
+      // GTK emits toggled or changed at once when active changes.
+      if (prop === 'active' && old !== value) {
+        if (o.type === 'GtkToggleButton' || o.type === 'GtkCheckButton') emit(h, 'toggled');
+        else if (o.type === 'GtkComboBox') emit(h, 'changed');
+      }
     },
     get(h, prop) {
       return obj(h).props[prop];
@@ -190,6 +197,10 @@ export function fakeBridge() {
         case 'range.setRange':
           o.min = args[0] as number;
           o.max = args[1] as number;
+          if (o.value > o.max || o.value < o.min) {
+            o.value = Math.min(o.max, Math.max(o.min, o.value));
+            emit(h, 'value-changed');
+          }
           return undefined;
         case 'range.setIncrements':
           return undefined;

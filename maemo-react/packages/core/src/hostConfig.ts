@@ -104,6 +104,17 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
     b.set(inst.handle, inst.def.textProp!, after);
   }
 
+  /** Run fn with the handlers off: GTK can emit a signal during a set that React asked for. */
+  function quiet(inst: Instance, fn: () => void) {
+    const was = inst.muted;
+    inst.muted = true;
+    try {
+      fn();
+    } finally {
+      inst.muted = was;
+    }
+  }
+
   function applyProps(inst: Instance, prev: Props | null, next: Props) {
     inst.def.ext?.update(ext, inst, prev, next);
     const keys = new Set([...Object.keys(prev ?? {}), ...Object.keys(next)]);
@@ -121,11 +132,11 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
       if (prev && key in prev && prev[key] === value) continue;
       const prop = kebab(key);
       if (value === undefined) {
-        if (prev && key in prev) b.reset(inst.handle, prop);
+        if (prev && key in prev) quiet(inst, () => b.reset(inst.handle, prop));
         continue;
       }
       if (SYNC_PROPS.has(prop) && b.get(inst.handle, prop) === value) continue;
-      b.set(inst.handle, prop, value);
+      quiet(inst, () => b.set(inst.handle, prop, value));
     }
     applyText(inst, prev, next);
   }

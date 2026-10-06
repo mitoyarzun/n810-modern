@@ -24,15 +24,17 @@ export const RANGE_EXT: ElementExt = {
         ctx.run(() => fn(b.call(h, 'range.getValue'), inst.target));
       });
     }
-    if (!prev || num(prev.min, 0) !== min || num(prev.max, 100) !== max) b.call(h, 'range.setRange', min, max);
-    if (!prev || num(prev.step, 1) !== step) b.call(h, 'range.setIncrements', step, step * 10);
-    if (typeof next.value === 'number' && b.call(h, 'range.getValue') !== next.value) {
-      inst.muted = true; // a value from React is not a user change
-      try {
-        b.call(h, 'range.setValue', next.value);
-      } finally {
-        inst.muted = false;
-      }
+    const rangeChanged = !prev || num(prev.min, 0) !== min || num(prev.max, 100) !== max;
+    const stepChanged = !prev || num(prev.step, 1) !== step;
+    const value = typeof next.value === 'number' ? Math.min(max, Math.max(min, next.value)) : null;
+    const was = inst.muted;
+    inst.muted = true; // GTK clamps the value in setRange, and emits value-changed; the user did not do that
+    try {
+      if (rangeChanged) b.call(h, 'range.setRange', min, max);
+      if (stepChanged) b.call(h, 'range.setIncrements', step, step * 10);
+      if (value !== null && b.call(h, 'range.getValue') !== value) b.call(h, 'range.setValue', value);
+    } finally {
+      inst.muted = was;
     }
   },
 };

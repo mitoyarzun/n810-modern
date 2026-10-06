@@ -189,4 +189,28 @@ describe('widgets', () => {
     t.emit(items[0], 'activate');
     expect(n).toBe(1);
   });
+
+  test('a value from React does not run onToggle or onChangeActive; a user change does', () => {
+    const t = setup();
+    const got: unknown[] = [];
+    const ui = (on: boolean, i: number) => (
+      <Window>
+        <Box>
+          <ToggleButton active={on} onToggle={(a) => got.push(['t', a])} />
+          <CheckButton active={on} onToggle={(a) => got.push(['c', a])} />
+          <ComboBox items={['a', 'b']} active={i} onChangeActive={(n) => got.push(['o', n])} />
+        </Box>
+      </Window>
+    );
+    const root = t.renderer.render(ui(false, 0));
+    root.render(ui(true, 1));
+    expect(got).toEqual([]);
+    const [tb] = t.ofType('GtkToggleButton');
+    const [c] = t.ofType('GtkComboBox');
+    t.poke(tb, 'active', false);
+    t.emit(tb, 'toggled');
+    t.poke(c, 'active', 0);
+    t.emit(c, 'changed');
+    expect(got).toEqual([['t', false], ['o', 0]]);
+  });
 });

@@ -71,6 +71,33 @@ describe('Scale (gtk-hscale, gtk-vscale)', () => {
     expect(changed).toBe(1);
   });
 
+  test('a range that clamps the value does not run onChangeValue', () => {
+    const t = setup();
+    const got: number[] = [];
+    const scale = (max: number) => (
+      <hildon-window>
+        <gtk-hscale max={max} value={80} onChangeValue={(v) => got.push(v)} />
+      </hildon-window>
+    );
+    const root = t.renderer.render(scale(100));
+    root.render(scale(50));
+    expect(t.valueOf(t.ofType('GtkHScale')[0])).toBe(50);
+    expect(got).toEqual([]);
+  });
+
+  test('an out of range value makes no set call on later updates', () => {
+    const t = setup();
+    const scale = () => (
+      <hildon-window>
+        <gtk-hscale max={100} value={150} />
+      </hildon-window>
+    );
+    const root = t.renderer.render(scale());
+    const from = t.ops.length;
+    root.render(scale());
+    expect(t.ops.slice(from).filter((o) => o[2] === 'range.setValue')).toEqual([]);
+  });
+
   test('an update with the same range makes no range call', () => {
     const t = setup();
     const root = t.renderer.render(
