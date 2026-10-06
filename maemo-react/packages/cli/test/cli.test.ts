@@ -7,7 +7,7 @@ import { transformSync } from 'esbuild';
 import { describe, expect, test } from 'vitest';
 import { readManifest } from '../src/app.js';
 import { readAr, writeAr } from '../src/ar.js';
-import { createApp } from '../src/create.js';
+import { checkoutPackages, createApp } from '../src/create.js';
 import { buildDeb } from '../src/deb.js';
 import { deploy } from '../src/deploy.js';
 import { packageApp } from '../src/package.js';
@@ -117,6 +117,26 @@ describe('create and package', () => {
     const control = untar(gunzipSync(members[1].data));
     expect(readFileSync(join(control, 'control'), 'utf8')).toContain('Depends: maemo-react-runtime (>= 0.1.0)');
     expect(readFileSync(join(control, 'postinst'), 'utf8')).toContain('--compile /opt/n810-modern/share/maemo-react/apps/my-app/app.js');
+    expect(readFileSync(join(control, 'postinst'), 'utf8')).toContain('bytecode compile failed for /opt/n810-modern/share/maemo-react/apps/my-app/app.js');
+    expect(existsSync(join(data, 'usr/share/icons/hicolor/26x26/hildon/my-app.png'))).toBe(false);
+  });
+
+  test('create writes file: dependencies that point at the checkout packages', () => {
+    const dir = join(temp(), 'dep-app');
+    createApp(dir, 'dep-app', 'Dep App');
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    const all = { ...pkg.dependencies, ...pkg.devDependencies };
+    for (const n of ['core', 'widgets', 'cli', 'types']) {
+      const spec: string = all[`@maemo-react/${n}`];
+      expect(spec).toMatch(/^file:\//);
+      expect(existsSync(join(spec.slice('file:'.length), 'package.json'))).toBe(true);
+    }
+    // No other maemo-react dependency may use a registry range.
+    for (const [k, v] of Object.entries(all)) if (k.startsWith('@maemo-react/')) expect(v).toMatch(/^file:/);
+  });
+
+  test('create refuses to run outside a checkout', () => {
+    expect(() => checkoutPackages(temp())).toThrow(/maemo-react checkout/);
   });
 
   test('create refuses a folder that is not empty', () => {
@@ -140,7 +160,7 @@ test('deploy copies, then installs as root', () => {
   expect(calls).toEqual([
     ['ssh', '-p', '2222', '-o', 'BatchMode=yes', '--', 'user@tablet', 'mkdir -p .maemo-react/incoming'],
     ['scp', '-P', '2222', '-o', 'BatchMode=yes', '--', '/tmp/x/app_0.1.0_all.deb', 'user@tablet:.maemo-react/incoming/'],
-    ['ssh', '-p', '2222', '-o', 'BatchMode=yes', '--', 'user@tablet', "echo 'dpkg -i /home/user/.maemo-react/incoming/app_0.1.0_all.deb' | sudo gainroot"],
+    ['ssh', '-p', '2222', '-o', 'BatchMode=yes', '--', 'user@tablet', 'echo "dpkg -i $HOME/.maemo-react/incoming/app_0.1.0_all.deb" | sudo gainroot'],
   ]);
 });
 

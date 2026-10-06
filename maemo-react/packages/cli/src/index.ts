@@ -45,7 +45,8 @@ async function main(argv: string[]): Promise<void> {
       return;
     case 'deploy': {
       const m = readManifest(cwd);
-      let deb = args.find((a) => a.endsWith('.deb'));
+      // Skip the value of a flag, for example --host x.deb.
+      let deb = args.find((a, i) => a.endsWith('.deb') && !args[i - 1]?.startsWith('--'));
       if (!deb) {
         await buildApp(cwd);
         deb = packageApp(cwd);

@@ -1,6 +1,9 @@
 // The files of a new application.
 
-export function templateFiles(id: string, name: string): Record<string, string> {
+/** The folders of the maemo-react packages, by package name. */
+export type PackageFolders = Record<'core' | 'widgets' | 'cli' | 'types', string>;
+
+export function templateFiles(id: string, name: string, pkg: PackageFolders): Record<string, string> {
   return {
     'app.json': JSON.stringify({ id, name, version: '0.1.0', description: `${name}, made with maemo-react` }, null, 2) + '\n',
     'package.json':
@@ -17,13 +20,13 @@ export function templateFiles(id: string, name: string): Record<string, string> 
             typecheck: 'tsc',
           },
           dependencies: {
-            '@maemo-react/core': '^0.1.0',
-            '@maemo-react/widgets': '^0.1.0',
+            '@maemo-react/core': `file:${pkg.core}`,
+            '@maemo-react/widgets': `file:${pkg.widgets}`,
             react: '19.3.0',
           },
           devDependencies: {
-            '@maemo-react/cli': '^0.1.0',
-            '@maemo-react/types': '^0.1.0',
+            '@maemo-react/cli': `file:${pkg.cli}`,
+            '@maemo-react/types': `file:${pkg.types}`,
             '@types/react': '19.3.0',
             typescript: '5.9.3',
           },

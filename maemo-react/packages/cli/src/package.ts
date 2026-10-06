@@ -25,7 +25,9 @@ export function postinst(id: string): string {
 # postinst for ${id}, made by maemo-react. It is safe to run again.
 set -e
 # Compile the bytecode here, so it matches the QuickJS of the runtime.
-${HOST} --compile ${APPS}/${id}/app.js || true
+# An install must not fail, but say so when the compile fails.
+${HOST} --compile ${APPS}/${id}/app.js || \
+	echo "maemo-react: bytecode compile failed for ${APPS}/${id}/app.js; the application starts slower" >&2
 [ -x /usr/bin/gtk-update-icon-cache ] && \\
 	/usr/bin/gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
 exit 0
@@ -66,7 +68,8 @@ export function packageApp(dir: string): string {
     files: [
       { path: `${APPS}/${m.id}/app.js`, data: readFileSync(appJs) },
       { path: `/usr/share/applications/hildon/${m.id}.desktop`, data: Buffer.from(desktopEntry(m)) },
-      ...[26, 40, 64].map((n) => ({ path: `/usr/share/icons/hicolor/${n}x${n}/hildon/${m.id}.png`, data: icon })),
+      // The icon is 64x64. Hildon uses it for every size, so install only that folder.
+      { path: `/usr/share/icons/hicolor/64x64/hildon/${m.id}.png`, data: icon },
     ],
     scripts: { postinst: postinst(m.id), postrm: postrm(m.id) },
   });

@@ -26,5 +26,7 @@ export function deploy(deb: string, t: Target, run: Runner = defaultRunner): voi
   run('ssh', [...ssh, `mkdir -p ${dir}`]);
   run('scp', ['-P', String(t.port), '-o', 'BatchMode=yes', '--', deb, `${t.user}@${t.host}:${dir}/`]);
   // sudo gainroot needs R&D mode on the tablet; see the n810-modern README.
-  run('ssh', [...ssh, `echo 'dpkg -i /home/${t.user}/${dir}/${name}' | sudo gainroot`]);
+  // The shell of the user expands $HOME before the pipe. gainroot runs as root,
+  // so a ~ inside the quoted text would mean /root. The name is checked above.
+  run('ssh', [...ssh, `echo "dpkg -i $HOME/${dir}/${name}" | sudo gainroot`]);
 }
