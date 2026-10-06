@@ -8,7 +8,8 @@
     "build:test-bundles": "node runtime/test/build-bundles.mjs",
     "typegen:emit": "node typegen/emit.mjs",
     "test": "vitest run",
-    "typecheck": "tsc -p packages/types/test"
+    "build:cli": "npm run build -w @maemo-react/cli",
+    "typecheck": "tsc -p packages/types/test && tsc -p packages/cli"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
