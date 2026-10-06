@@ -135,6 +135,17 @@ describe('create and package', () => {
     for (const [k, v] of Object.entries(all)) if (k.startsWith('@maemo-react/')) expect(v).toMatch(/^file:/);
   });
 
+  test('create maps react to the React types of the application', () => {
+    // The linked packages must not find a second copy of @types/react.
+    const dir = join(temp(), 'types-app');
+    createApp(dir, 'types-app', 'Types App');
+    const ts = JSON.parse(readFileSync(join(dir, 'tsconfig.json'), 'utf8'));
+    expect(ts.compilerOptions.paths).toEqual({
+      react: ['./node_modules/@types/react'],
+      'react/*': ['./node_modules/@types/react/*'],
+    });
+  });
+
   test('create refuses to run outside a checkout', () => {
     expect(() => checkoutPackages(temp())).toThrow(/maemo-react checkout/);
   });

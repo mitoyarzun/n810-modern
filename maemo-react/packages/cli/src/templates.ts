@@ -47,6 +47,11 @@ export function templateFiles(id: string, name: string, pkg: PackageFolders): Re
             skipLibCheck: true,
             lib: ['es2023'],
             types: ['@maemo-react/types'],
+            // The linked packages must see the React types of the application.
+            paths: {
+              react: ['./node_modules/@types/react'],
+              'react/*': ['./node_modules/@types/react/*'],
+            },
           },
           include: ['src'],
         },
