@@ -3,16 +3,16 @@ import { args, quit } from 'maemo:app';
 import { call } from 'maemo:gobject';
 import { bridgeTime, cpu, flushPaint } from 'maemo:debug';
 import type { WidgetTarget } from '@maemo-react/types';
-import { Box, Button, Label, ScrolledWindow, Window } from '@maemo-react/widgets';
+import { Box, Button, Label, List, ScrolledWindow, Window, type ListColumn, type ListRow } from '@maemo-react/widgets';
 
-type Mode = 'counter' | 'list';
+type Mode = 'counter' | 'list' | 'tree' | 'tree1';
 const ROWS = 200;
 
 function Counter({ n }: { n: number }) {
   return <Label>{'Count: ' + n}</Label>;
 }
 
-function List({ n }: { n: number }) {
+function BoxList({ n }: { n: number }) {
   const rows = [];
   for (let i = 0; i < ROWS; i++) {
     rows.push(
@@ -31,6 +31,25 @@ function List({ n }: { n: number }) {
   );
 }
 
+const TREE_COLUMNS: ListColumn[] = [{ field: 'name', expand: true }, { field: 'heard' }];
+
+/** The rows of the tree modes. With one, only row n % ROWS gets a new object; the others keep their identity. */
+function treeRows(n: number, one: boolean, prev: ListRow[] | null): ListRow[] {
+  const out: ListRow[] = [];
+  for (let i = 0; i < ROWS; i++) {
+    if (one && prev && i !== n % ROWS) {
+      out.push(prev[i]);
+      continue;
+    }
+    out.push({ key: 'r' + i, name: 'Node !' + (0x1000 + i).toString(16), heard: 'heard ' + ((i * 7 + n) % 60) + ' min ago' });
+  }
+  return out;
+}
+
+function TreeList({ data }: { data: ListRow[] }) {
+  return <List data={data} columns={TREE_COLUMNS} expand />;
+}
+
 function stat(values: number[]) {
   const s = [...values].sort((a, b) => a - b);
   const r = (x: number) => Math.round(x * 10) / 10;
@@ -42,6 +61,9 @@ export function App() {
   const [n, setN] = useState(0);
   const [report, setReport] = useState('Press a button. One update every 50 ms, timed from click to paint.');
   const step = useRef<WidgetTarget | null>(null);
+  const treeData = useRef<ListRow[] | null>(null);
+  const isTree = mode === 'tree' || mode === 'tree1';
+  treeData.current = isTree ? treeRows(n, mode === 'tree1', treeData.current) : null;
 
   function run(m: Mode, count: number, then?: () => void) {
     setMode(m);
@@ -81,7 +103,9 @@ export function App() {
   }
 
   useEffect(() => {
-    if (args.includes('--auto')) run('counter', 100, () => run('list', 10, () => quit(0)));
+    if (args.includes('--auto')) {
+      run('counter', 100, () => run('list', 10, () => run('tree', 10, () => run('tree1', 100, () => quit(0)))));
+    }
   }, []);
 
   return (
@@ -90,13 +114,16 @@ export function App() {
         <Box spacing={6}>
           <Button onClick={() => run('counter', 100)}>Counter x100</Button>
           <Button onClick={() => run('list', 10)}>List of 200 x10</Button>
+          <Button onClick={() => run('tree', 10)}>Tree of 200 x10</Button>
+          <Button onClick={() => run('tree1', 100)}>Tree 1 row x100</Button>
         </Box>
         <Label wrap>{report}</Label>
         <Button ref={step} onClick={() => setN((x) => x + 1)}>
           {'Step ' + n}
         </Button>
         {mode === 'counter' ? <Counter n={n} /> : null}
-        {mode === 'list' ? <List n={n} /> : null}
+        {mode === 'list' ? <BoxList n={n} /> : null}
+        {isTree ? <TreeList data={treeData.current!} /> : null}
       </Box>
     </Window>
   );

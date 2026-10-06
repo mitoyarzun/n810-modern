@@ -32,7 +32,7 @@ the tablet again to record the new sampling.
 The probe (spec appendix A) is the React 18 prototype on the same N810. All
 values are in milliseconds.
 
-| Measure | Probe, 400 MHz | M1, 400 MHz | Ratio |
+| Measure | Probe | M1, 400 MHz | Ratio |
 | --- | --- | --- | --- |
 | Counter, total | 12.6 | 29.8 | 2.4 |
 | Counter, JavaScript | 5.8 | 16 | 2.8 |
@@ -43,27 +43,32 @@ values are in milliseconds.
 | List of 200, GTK setters | 59 | 84.6 | 1.4 |
 | List of 200, layout and paint | 65 | 84.9 | 1.3 |
 
+The probe's counter rows are at 400 MHz. The spec gives no clock for the probe's list rows; under load, ondemand probably held 400 MHz.
+
 The probe measured the counter at 31.8 ms at 165 MHz. The probe ratio between
 400 and 165 MHz is 2.5.
 
 The spec asks that a simple update paints in less than 50 ms at 165 MHz. This
 target is NOT measured. All four runs used 400 MHz. If the 2.5 ratio holds, the
-counter takes about 72 ms at 165 MHz. That is over the target.
+counter takes about 75 ms at 165 MHz. That is over the target.
 
 The M1 runtime is slower than the probe in every row. The gap is largest in
 the GTK setters of the counter (about 10 times).
 
-## Open items for M2
+## Open items for M2b
 
-1. Run the counter with the clock held at 165 MHz. Set the `userspace`
-   governor as root, then run `examples/bench --auto`.
+1. Run `examples/bench --auto` on the tablet at `ondemand` and at 165 MHz
+   (`userspace`), with the modes `counter`, `list`, `tree` and `tree1`, and
+   record the results. The M2a code is ready; the tablet was offline when M2a
+   was built.
 2. Find the cause of the gap to the probe. The candidates are:
    - react-reconciler 0.34 in the interpreter (the probe used React 18).
    - the allocations of `applyProps` at each update.
-   - the string formatting in `js_set` (the runtime now builds the long error
-     name only when a set fails).
    - the layout of the label after each text change.
-3. Time `js_set` alone on the tablet, before `List` (M2).
-4. `bridgeTime()` counts a signal handler twice when the handler runs inside a
+3. Time `js_set` alone on the tablet.
+4. If `tree` (200 `listStore.set` calls at each step) is still far from the
+   probe's list, add a `listStore.setRow` helper that sets a whole row in one
+   call, and measure again.
+5. `bridgeTime()` counts a signal handler twice when the handler runs inside a
    helper that is not marked "emits". This affects only the GTK column, and
    only if a handler is connected to `show` or `hide`.
