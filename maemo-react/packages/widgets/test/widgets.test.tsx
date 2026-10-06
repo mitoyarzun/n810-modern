@@ -101,6 +101,16 @@ describe('widgets', () => {
     ]);
   });
 
+  test('List visible={false} hides the whole list, with its scrolled window', () => {
+    const t = setup();
+    t.renderer.render(
+      <Window>
+        <List data={[]} columns={[{ field: 'name' }]} visible={false} />
+      </Window>,
+    );
+    expect(t.props(t.ofType('GtkScrolledWindow')[0]).visible).toBe(false);
+  });
+
   test('List without titles hides the headers', () => {
     const t = setup();
     t.renderer.render(

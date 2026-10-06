@@ -231,3 +231,22 @@ describe('extension edge cases', () => {
     expect(t.ops.slice(from).filter((o) => o[2] === 'comboBox.setItems')).toEqual([]);
   });
 });
+
+test('an uncontrolled Entry keeps the user text on a re-render, with no reset', () => {
+  const t = setup();
+  const tree = (l: string) => (
+    <hildon-window>
+      <gtk-vbox>
+        <gtk-label>{l}</gtk-label>
+        <gtk-entry text={undefined} onChanged={() => {}} />
+      </gtk-vbox>
+    </hildon-window>
+  );
+  const root = t.renderer.render(tree('a'));
+  const [e] = t.ofType('GtkEntry');
+  t.poke(e, 'text', 'typed');
+  t.emit(e, 'changed');
+  root.render(tree('b'));
+  expect(t.props(e).text).toBe('typed');
+  expect(t.ops.filter((o) => o[0] === 'reset')).toEqual([]);
+});

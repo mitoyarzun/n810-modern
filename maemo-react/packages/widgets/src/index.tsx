@@ -89,10 +89,10 @@ export type ListProps<Row extends ListRow> = Pick<CommonProps, 'key' | 'ref' | '
  * A list of rows in a GtkTreeView, inside a ScrolledWindow. It takes no
  * children: the rows come from data, and only the changed rows go to GTK.
  */
-export function List<Row extends ListRow>({ data, columns, onSelect, onToggle, headersVisible, expand, fill, padding, packType, ...rest }: ListProps<Row>) {
+export function List<Row extends ListRow>({ data, columns, onSelect, onToggle, headersVisible, expand, fill, padding, packType, visible, sensitive, ...rest }: ListProps<Row>) {
   const rowOf = (key: string | null) => (key === null ? null : (data.find((r) => r.key === key) ?? null));
   return (
-    <ScrolledWindow expand={expand} fill={fill} padding={padding} packType={packType}>
+    <ScrolledWindow expand={expand} fill={fill} padding={padding} packType={packType} visible={visible} sensitive={sensitive}>
       <gtk-tree-view
         {...rest}
         data={data}

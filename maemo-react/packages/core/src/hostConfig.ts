@@ -134,7 +134,8 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
       // Compare with GTK for these props, so a re-render puts the React value back.
       if (!SYNC_PROPS.has(prop) && prev && key in prev && prev[key] === value) continue;
       if (value === undefined) {
-        if (prev && key in prev) quiet(inst, () => b.reset(inst.handle, prop));
+        // Reset only a prop that went from a value to undefined, not on each update.
+        if (prev && prev[key] !== undefined) quiet(inst, () => b.reset(inst.handle, prop));
         continue;
       }
       if (SYNC_PROPS.has(prop) && b.get(inst.handle, prop) === value) continue;
