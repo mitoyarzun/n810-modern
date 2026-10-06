@@ -113,6 +113,8 @@ export function fakeBridge() {
           }
           if (i < 0 || i > o.rows.length) i = o.rows.length;
           o.rows.splice(i, 0, row);
+          // GTK keeps the selection on the same row. It emits no changed.
+          for (const v of viewsOf(h)) if (v.selected >= i) v.selected++;
           return undefined;
         }
         case 'listStore.set': {
@@ -142,6 +144,12 @@ export function fakeBridge() {
           const [from, to] = args as number[];
           const [row] = o.rows.splice(from, 1);
           o.rows.splice(to, 0, row);
+          // The selection follows its row. It emits no changed.
+          for (const v of viewsOf(h)) {
+            if (v.selected === from) v.selected = to;
+            else if (from < to && v.selected > from && v.selected <= to) v.selected--;
+            else if (from > to && v.selected >= to && v.selected < from) v.selected++;
+          }
           return undefined;
         }
         case 'listStore.clear':

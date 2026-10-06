@@ -39,6 +39,8 @@ interface ListState {
   keys: string[];
   /** The row objects, by key. */
   rows: Map<string, ListRow>;
+  /** The titles that GTK has now, in column order. */
+  titles: string[];
   /** The key that the application last saw or asked for. */
   selectedKey: string | null;
 }
@@ -89,7 +91,7 @@ function create(ctx: ExtContext, inst: ExtInstance, columns: readonly ListColumn
   inst.extra.push(store);
   b.call(store, 'listStore.setColumnTypes', kinds);
   b.set(h, 'model', store);
-  const st: ListState = { store, columns: cols, columnHandles: [], keys: [], rows: new Map(), selectedKey: null };
+  const st: ListState = { store, columns: cols, columnHandles: [], titles: columns.map((c) => c.title ?? ''), keys: [], rows: new Map(), selectedKey: null };
   columns.forEach((c, i) => {
     const col = b.create('GtkTreeViewColumn');
     inst.extra.push(col);
@@ -129,7 +131,12 @@ function checkColumns(b: Bridge, st: ListState, columns: readonly ListColumn[]) 
     columns.length === st.columns.length &&
     columns.every((c, i) => c.field === st.columns[i].field && (c.kind ?? 'text') === st.columns[i].kind);
   if (!same) throw new Error('<List>: the fields and kinds of the columns cannot change; give the List a new key');
-  columns.forEach((c, i) => b.set(st.columnHandles[i], 'title', c.title ?? ''));
+  columns.forEach((c, i) => {
+    const title = c.title ?? '';
+    if (title === st.titles[i]) return;
+    st.titles[i] = title;
+    b.set(st.columnHandles[i], 'title', title);
+  });
 }
 
 function applyData(b: Bridge, st: ListState, data: readonly ListRow[]) {

@@ -173,6 +173,14 @@ describe('List: updates', () => {
     root.render(view(rows(1), {}, [{ field: 'name' }, { field: 'on', kind: 'toggle' }]));
     expect(t.errors.join()).toMatch(/fields and kinds of the columns cannot change/);
   });
+
+  test('an equal new columns array makes no title set', () => {
+    const t = setup();
+    const root = t.renderer.render(view(rows(1)));
+    const from = t.ops.length;
+    root.render(view(rows(1), {}, COLUMNS.map((c) => ({ ...c }))));
+    expect(t.ops.slice(from).filter((o) => o[0] === 'set' && o[2] === 'title')).toEqual([]);
+  });
 });
 
 describe('List: selection', () => {
@@ -200,6 +208,26 @@ describe('List: selection', () => {
     expect(t.selectedOf(tv)).toBe(-1);
     await Promise.resolve();
     expect(got).toEqual([]);
+  });
+
+  test('an insert above and a move keep the selection on its row, with no report', async () => {
+    const t = setup();
+    const got: unknown[] = [];
+    const onSelect = (k: string | null) => got.push(k);
+    const a = rows(3);
+    const root = t.renderer.render(view(a, { onSelect }));
+    const [tv] = t.ofType('GtkTreeView');
+    t.tap(tv, 1);
+    expect(got).toEqual(['e1']);
+    const z = rows(1, 9)[0];
+    root.render(view([z, ...a], { onSelect }));
+    expect(t.selectedOf(tv)).toBe(2);
+    root.render(view([z, a[1], a[0], a[2]], { onSelect }));
+    expect(t.selectedOf(tv)).toBe(1);
+    root.render(view([a[1], z, a[0], a[2]], { onSelect }));
+    expect(t.selectedOf(tv)).toBe(0);
+    await Promise.resolve();
+    expect(got).toEqual(['e1']);
   });
 
   test('the selected row goes away: onSelect(null) once, after the commit', async () => {
