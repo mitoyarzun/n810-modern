@@ -1,0 +1,11 @@
+#!/bin/sh
+# postinst for maemo-react-runtime. It is safe to run again.
+set -e
+H=/opt/n810-modern/bin/maemo-react-host
+# Compile the prelude and every installed application again: the bytecode
+# must match the QuickJS of this runtime.
+$H --compile /opt/n810-modern/lib/maemo-react/prelude.js || true
+for app in /opt/n810-modern/share/maemo-react/apps/*/app.js; do
+	[ -f "$app" ] && $H --compile "$app" || true
+done
+exit 0

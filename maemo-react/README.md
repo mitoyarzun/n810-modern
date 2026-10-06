@@ -24,3 +24,21 @@ devhost/run.sh 'runtime/test/run.sh desktop && runtime/test/run.sh diablo'
 
 `devhost/run.sh` runs a command in the dev container. `diablo` builds for the
 tablet and runs the tests under qemu-user with the Diablo libraries.
+
+## Make an application
+
+```sh
+npm run build:cli
+npx maemo-react create ../my-app --id my-app --name "My App"
+cd ../my-app && npm install
+npm run typecheck
+npm run deploy -- --host <tablet address>
+```
+
+The tablet needs `maemo-react-runtime` once:
+`npx maemo-react deploy <path>/maemo-react-runtime_0.1.0_armel.deb --host <tablet address>`.
+Deploy uses SSH on port 2222 and `sudo gainroot`, so the tablet must be in
+R&D mode. The application appears in the Extras menu.
+
+See `examples/hello` (fetch over HTTPS) and `examples/bench` (the frame
+benchmark). `docs/benchmarks.md` has the results from a real N810.
