@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, startTransition, useState, type ReactNode } from 'react';
+import { Component, Suspense, lazy, startTransition, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { describe, expect, test } from 'vitest';
 import type { Platform } from '../src/bridge.js';
 import { createHostConfig } from '../src/hostConfig.js';
@@ -573,5 +573,82 @@ describe('banner', () => {
     }
     expect(logged).toEqual(['banner: no window yet']);
     expect(t.ops).toContainEqual(['call', t.ofType('HildonWindow')[0], 'window.banner', 'Saved']);
+  });
+});
+
+describe('useSyncExternalStore', () => {
+  function makeStore() {
+    let value = 0;
+    const listeners = new Set<() => void>();
+    return {
+      subscribe: (fn: () => void) => {
+        listeners.add(fn);
+        return () => {
+          listeners.delete(fn);
+        };
+      },
+      get: () => value,
+      set(v: number) {
+        value = v;
+        for (const fn of listeners) fn();
+      },
+      listenerCount: () => listeners.size,
+    };
+  }
+
+  test('a change outside React renders in a microtask', async () => {
+    const t = setup();
+    const store = makeStore();
+    function App() {
+      const n = useSyncExternalStore(store.subscribe, store.get);
+      return (
+        <hildon-window>
+          <gtk-label>{'n=' + n}</gtk-label>
+        </hildon-window>
+      );
+    }
+    t.renderer.render(<App />);
+    const [label] = t.ofType('GtkLabel');
+    expect(t.props(label).label).toBe('n=0');
+    store.set(1);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.props(label).label).toBe('n=1');
+    expect(t.errors).toEqual([]);
+  });
+
+  test('a change inside a signal handler renders before the handler returns', () => {
+    const t = setup();
+    const store = makeStore();
+    function App() {
+      const n = useSyncExternalStore(store.subscribe, store.get);
+      return (
+        <hildon-window>
+          <gtk-vbox>
+            <gtk-label>{'n=' + n}</gtk-label>
+            <gtk-button onClicked={() => store.set(n + 1)}>+</gtk-button>
+          </gtk-vbox>
+        </hildon-window>
+      );
+    }
+    t.renderer.render(<App />);
+    const [label] = t.ofType('GtkLabel');
+    const [button] = t.ofType('GtkButton');
+    t.emit(button, 'clicked');
+    expect(t.props(label).label).toBe('n=1');
+    t.emit(button, 'clicked');
+    expect(t.props(label).label).toBe('n=2');
+  });
+
+  test('unmount unsubscribes', () => {
+    const t = setup();
+    const store = makeStore();
+    function App() {
+      useSyncExternalStore(store.subscribe, store.get);
+      return <hildon-window />;
+    }
+    const root = t.renderer.render(<App />);
+    expect(store.listenerCount()).toBe(1);
+    root.unmount();
+    expect(store.listenerCount()).toBe(0);
   });
 });
