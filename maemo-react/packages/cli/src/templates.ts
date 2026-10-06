@@ -61,9 +61,9 @@ import { Box, Button, Label, Window } from '@maemo-react/widgets';
 export function App() {
   const [count, setCount] = useState(0);
   return (
-    <Window title=${JSON.stringify(name)}>
+    <Window title={${JSON.stringify(name)}}>
       <Box vertical spacing={8}>
-        <Label>Hello from ${name.replace(/[{}<>]/g, '')}!</Label>
+        <Label>{${JSON.stringify('Hello from ' + name + '!')}}</Label>
         <Label>{'Clicks: ' + count}</Label>
         <Button onClick={() => setCount(count + 1)}>Click me</Button>
       </Box>

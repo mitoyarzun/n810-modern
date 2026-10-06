@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { transformSync } from 'esbuild';
 import { describe, expect, test } from 'vitest';
 import { readManifest } from '../src/app.js';
 import { readAr, writeAr } from '../src/ar.js';
@@ -137,9 +138,9 @@ test('deploy copies, then installs as root', () => {
     calls.push([cmd, ...args]);
   });
   expect(calls).toEqual([
-    ['ssh', '-p', '2222', '-o', 'BatchMode=yes', 'user@tablet', 'mkdir -p .maemo-react/incoming'],
-    ['scp', '-P', '2222', '-o', 'BatchMode=yes', '/tmp/x/app_0.1.0_all.deb', 'user@tablet:.maemo-react/incoming/'],
-    ['ssh', '-p', '2222', '-o', 'BatchMode=yes', 'user@tablet', "echo 'dpkg -i /home/user/.maemo-react/incoming/app_0.1.0_all.deb' | sudo gainroot"],
+    ['ssh', '-p', '2222', '-o', 'BatchMode=yes', '--', 'user@tablet', 'mkdir -p .maemo-react/incoming'],
+    ['scp', '-P', '2222', '-o', 'BatchMode=yes', '--', '/tmp/x/app_0.1.0_all.deb', 'user@tablet:.maemo-react/incoming/'],
+    ['ssh', '-p', '2222', '-o', 'BatchMode=yes', '--', 'user@tablet', "echo 'dpkg -i /home/user/.maemo-react/incoming/app_0.1.0_all.deb' | sudo gainroot"],
   ]);
 });
 
@@ -147,4 +148,54 @@ test('the icon is a PNG of the given size', () => {
   const png = iconPng(64, [10, 20, 30]);
   expect(png.subarray(1, 4).toString('ascii')).toBe('PNG');
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([64, 64]);
+});
+
+describe('deploy refuses bad input', () => {
+  const ok = { host: 'tablet', port: 2222, user: 'user' };
+  const good = '/tmp/x/app_0.1.0_all.deb';
+  test.each([
+    ['host', good, { ...ok, host: '-oProxyCommand=x' }, /host/],
+    ['host', good, { ...ok, host: 'a b' }, /host/],
+    ['user', good, { ...ok, user: "a'b" }, /user/],
+    ['port', good, { ...ok, port: NaN }, /port/],
+    ['port', good, { ...ok, port: 70000 }, /port/],
+    ['deb', "/tmp/x/a'b_1_all.deb", ok, /\.deb/],
+  ])('%s', (_f, deb, target, pattern) => {
+    let called = 0;
+    expect(() => deploy(deb, target, () => void called++)).toThrow(pattern);
+    expect(called).toBe(0);
+  });
+  test('an IPv6 host is accepted', () => {
+    const calls: string[][] = [];
+    deploy('/tmp/a_1_all.deb', { ...ok, host: '[fe80::1]' }, (c, a) => void calls.push([c, ...a]));
+    expect(calls).toHaveLength(3);
+  });
+});
+
+describe('manifest security', () => {
+  const write = (m: unknown) => {
+    const dir = temp();
+    writeFileSync(join(dir, 'app.json'), JSON.stringify(m));
+    return dir;
+  };
+  const base = { id: 'hello', name: 'Hello', version: '1' };
+  test.each([
+    [{ ...base, deploy: { host: '-oProxyCommand=x' } }, /deploy\.host/],
+    [{ ...base, deploy: { user: "a'b" } }, /deploy\.user/],
+    [{ ...base, deploy: { port: 70000 } }, /deploy\.port/],
+    [{ ...base, name: 'a\nb' }, /"name"/],
+    [{ ...base, maintainer: 'a\rb' }, /"maintainer"/],
+    [{ ...base, description: 'a\nb' }, /"description"/],
+    [{ ...base, name: '   ' }, /"name" is missing/],
+    [null, /JSON object/],
+  ])('rejects %j', (m, pattern) => {
+    expect(() => readManifest(write(m))).toThrow(pattern);
+  });
+});
+
+test('create with a quote in the name makes an App.tsx that compiles', () => {
+  const dir = join(temp(), 'q-app');
+  createApp(dir, 'q-app', 'My "Quoted" App');
+  const code = readFileSync(join(dir, 'src/App.tsx'), 'utf8');
+  expect(() => transformSync(code, { loader: 'tsx' })).not.toThrow();
 });

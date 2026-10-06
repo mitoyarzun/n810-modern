@@ -1,6 +1,7 @@
 // Copy a .deb to the tablet over SSH and install it as root.
 import { execFileSync } from 'node:child_process';
 import { basename } from 'node:path';
+import { checkDebName, checkHost, checkPort, checkUser } from './app.js';
 
 export interface Target {
   host: string;
@@ -15,10 +16,15 @@ const defaultRunner: Runner = (cmd, args) => {
 };
 
 export function deploy(deb: string, t: Target, run: Runner = defaultRunner): void {
-  const ssh = ['-p', String(t.port), '-o', 'BatchMode=yes', `${t.user}@${t.host}`];
+  // Check every value first. They reach ssh, scp and a remote shell.
+  checkUser(t.user);
+  checkHost(t.host);
+  checkPort(t.port);
+  const name = checkDebName(basename(deb));
+  const ssh = ['-p', String(t.port), '-o', 'BatchMode=yes', '--', `${t.user}@${t.host}`];
   const dir = '.maemo-react/incoming';
   run('ssh', [...ssh, `mkdir -p ${dir}`]);
-  run('scp', ['-P', String(t.port), '-o', 'BatchMode=yes', deb, `${t.user}@${t.host}:${dir}/`]);
+  run('scp', ['-P', String(t.port), '-o', 'BatchMode=yes', '--', deb, `${t.user}@${t.host}:${dir}/`]);
   // sudo gainroot needs R&D mode on the tablet; see the n810-modern README.
-  run('ssh', [...ssh, `echo 'dpkg -i /home/${t.user}/${dir}/${basename(deb)}' | sudo gainroot`]);
+  run('ssh', [...ssh, `echo 'dpkg -i /home/${t.user}/${dir}/${name}' | sudo gainroot`]);
 }
