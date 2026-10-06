@@ -375,6 +375,14 @@ static JSValue h_tree_view_select_index(JSContext *ctx, GObject *o, int argc, JS
     if (row_iter(ctx, model, index, &iter, "treeView.selectIndex"))
         return JS_EXCEPTION;
     gtk_tree_selection_select_iter(sel, &iter);
+    {
+        /* Show the row: it can be off-screen in a long list. */
+        GtkTreePath *path = gtk_tree_model_get_path(model, &iter);
+        if (path) {
+            gtk_tree_view_scroll_to_cell(GTK_TREE_VIEW(o), path, NULL, FALSE, 0.0f, 0.0f);
+            gtk_tree_path_free(path);
+        }
+    }
     return JS_UNDEFINED;
 }
 
