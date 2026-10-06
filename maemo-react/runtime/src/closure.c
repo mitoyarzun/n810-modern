@@ -29,13 +29,17 @@ static void closure_marshal(GClosure *c, GValue *ret, guint n_params, const GVal
                             gpointer hint, gpointer data)
 {
     JsClosure *jc = (JsClosure *)c;
-    JSValue args[MAX_SIGNAL_ARGS], r;
+    JSValue args[MAX_SIGNAL_ARGS], r, fn;
     guint i, argc = n_params > 0 ? n_params - 1 : 0; /* params[0] is the instance */
     if (argc > MAX_SIGNAL_ARGS)
         argc = MAX_SIGNAL_ARGS;
     for (i = 0; i < argc; i++)
         args[i] = mr_gvalue_to_js(mr_ctx, &params[i + 1], 0);
-    r = mr_call(jc->fn, JS_UNDEFINED, argc, (JSValueConst *)args);
+    /* The handler can destroy the object and so free the closure. Hold the
+       function until the call ends. */
+    fn = JS_DupValue(mr_ctx, jc->fn);
+    r = mr_call(fn, JS_UNDEFINED, argc, (JSValueConst *)args);
+    JS_FreeValue(mr_ctx, fn);
     for (i = 0; i < argc; i++)
         JS_FreeValue(mr_ctx, args[i]);
     if (ret && G_IS_VALUE(ret) && !JS_IsUndefined(r)) {

@@ -56,4 +56,30 @@ test('destroying the object frees its closures', () => {
   assertEqual(stats().closures, before);
 });
 
+test('a handler that destroys its own button', () => {
+  const b = create('GtkButton');
+  let ran = false;
+  connect(b, 'clicked', () => {
+    destroy(b);
+    const junk = [];
+    for (let i = 0; i < 100; i++) junk.push({ i, s: 'x' + i });
+    ran = junk.length === 100;
+  });
+  call(b, 'button.clicked');
+  assertEqual(ran, true);
+});
+
+test('a handler that destroys its own window', () => {
+  const w = create('GtkWindow');
+  let ran = false;
+  connect(w, 'show', () => {
+    destroy(w);
+    const junk = [];
+    for (let i = 0; i < 100; i++) junk.push({ i, s: 'x' + i });
+    ran = junk.length === 100;
+  });
+  call(w, 'object.emit', 'show');
+  assertEqual(ran, true);
+});
+
 await run();
