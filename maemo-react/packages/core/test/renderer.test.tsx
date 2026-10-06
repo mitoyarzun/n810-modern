@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { Component, Suspense, lazy, startTransition, useState, type ReactNode } from 'react';
 import { describe, expect, test } from 'vitest';
 import type { Platform } from '../src/bridge.js';
+import { createHostConfig } from '../src/hostConfig.js';
 import { createRenderer } from '../src/renderer.js';
 import { fakeBridge } from './fakeBridge.js';
 
@@ -8,15 +9,19 @@ function setup(platform: Platform = 'hildon') {
   const fake = fakeBridge();
   const errors: string[] = [];
   let closed = 0;
+  let fatal = 0;
   const renderer = createRenderer(fake.bridge, platform, {
     onWindowClosed: () => {
       closed++;
+    },
+    onFatalError: () => {
+      fatal++;
     },
     onError: (e) => {
       errors.push(String(e instanceof Error ? e.message : e));
     },
   });
-  return { ...fake, renderer, errors, closed: () => closed };
+  return { ...fake, renderer, errors, closed: () => closed, fatal: () => fatal };
 }
 
 describe('mount', () => {
@@ -294,5 +299,123 @@ describe('windows', () => {
       </hildon-window>,
     );
     expect(target!.handle).toBe(t.ofType('GtkLabel')[0]);
+  });
+});
+
+describe('transitions and Suspense', () => {
+  test('an update inside startTransition commits', async () => {
+    const t = setup();
+    let set!: (n: number) => void;
+    function App() {
+      const [n, setN] = useState(0);
+      set = setN;
+      return (
+        <hildon-window>
+          <gtk-label>{String(n)}</gtk-label>
+        </hildon-window>
+      );
+    }
+    t.renderer.render(<App />);
+    startTransition(() => set(3));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(t.errors).toEqual([]);
+    expect(t.props(t.ofType('GtkLabel')[0]).label).toBe('3');
+  });
+
+  test('a lazy component shows the fallback, then the content', async () => {
+    const t = setup();
+    const Late = lazy(async () => ({
+      default: () => <gtk-label>loaded</gtk-label>,
+    }));
+    t.renderer.render(
+      <hildon-window>
+        <Suspense fallback={<gtk-label>wait</gtk-label>}>
+          <Late />
+        </Suspense>
+      </hildon-window>,
+    );
+    const labels = () => t.ofType('GtkLabel').map((h) => t.props(h).label);
+    expect(labels()).toContain('wait');
+    await new Promise((r) => setTimeout(r, 700));
+    expect(t.errors).toEqual([]);
+    const [win] = t.ofType('HildonWindow');
+    const shown = t.childrenOf(win);
+    expect(shown.map((h) => t.props(h).label)).toEqual(['loaded']);
+    expect(labels()).not.toContain('wait');
+  });
+});
+
+describe('fatal errors', () => {
+  function Bad(): ReactNode {
+    throw new Error('boom');
+  }
+
+  test('an uncaught render error calls onError and onFatalError once', () => {
+    const t = setup();
+    t.renderer.render(
+      <hildon-window>
+        <Bad />
+      </hildon-window>,
+    );
+    expect(t.errors).toEqual(['boom']);
+    expect(t.fatal()).toBe(1);
+  });
+
+  test('an error that a boundary catches calls neither', () => {
+    const t = setup();
+    const log = console.error;
+    console.error = () => {};
+    class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+      state = { failed: false };
+      static getDerivedStateFromError() {
+        return { failed: true };
+      }
+      render() {
+        return this.state.failed ? <gtk-label>safe</gtk-label> : this.props.children;
+      }
+    }
+    try {
+      t.renderer.render(
+        <hildon-window>
+          <Boundary>
+            <Bad />
+          </Boundary>
+        </hildon-window>,
+      );
+    } finally {
+      console.error = log;
+    }
+    expect(t.errors).toEqual([]);
+    expect(t.fatal()).toBe(0);
+    expect(t.props(t.ofType('GtkLabel')[0]).label).toBe('safe');
+  });
+});
+
+describe('the last window', () => {
+  test('onWindowClosed runs only when the last window closes', () => {
+    const t = setup();
+    t.renderer.render(
+      <>
+        <hildon-window />
+        <hildon-window />
+      </>,
+    );
+    const [a, b] = t.ofType('HildonWindow');
+    t.bridge.destroy(a);
+    expect(t.closed()).toBe(0);
+    t.bridge.destroy(b);
+    expect(t.closed()).toBe(1);
+  });
+});
+
+describe('moves', () => {
+  test('a move under a window does not call box.reorder', () => {
+    const fake = fakeBridge();
+    const { config } = createHostConfig(fake.bridge, 'hildon', { onWindowClosed() {}, flushSync() {} });
+    const win = config.createInstance('hildon-window', {});
+    const label = config.createInstance('gtk-label', {});
+    config.appendInitialChild(win, label);
+    config.insertBefore(win, label, label);
+    expect(fake.ops.filter((o) => o[2] === 'box.reorder')).toEqual([]);
   });
 });

@@ -7,7 +7,10 @@ export type { Bridge, Handle, Platform, WidgetTarget } from './bridge.js';
 export type { Renderer, RendererOptions, Root } from './renderer.js';
 export { createRenderer } from './renderer.js';
 
-const renderer = createRenderer(gobject as Bridge, platform, { onWindowClosed: () => quit(0) });
+const renderer = createRenderer(gobject as Bridge, platform, {
+  onWindowClosed: () => quit(0),
+  onFatalError: () => quit(1),
+});
 
 /** Render an element tree. The application runs until its window closes. */
 export const render = renderer.render;

@@ -17,6 +17,8 @@ export interface Instance {
   signals: Set<string>;
   isText: boolean;
   target: WidgetTarget;
+  /** For a window: the container that holds it. */
+  container?: Container;
 }
 
 /** The React root container: it holds the windows. */
@@ -121,6 +123,8 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
       throw new Error(`<${parent.type}> cannot contain <${child.type}>`);
     }
     if (child.parent === parent) {
+      // Only a box has an order to change.
+      if (model !== 'box') return;
       // React moves a child that is in this box already.
       const from = b.call(parent.handle, 'container.indexOf', child.handle) as number;
       let to = -1;
@@ -168,6 +172,7 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
       throw new Error(`<${win.type}> cannot be at the top level; only a window can`);
     }
     c.windows.add(win);
+    win.container = c;
     b.call(win.handle, 'window.registerProgram');
     if (win.props.visible !== false) b.call(win.handle, 'widget.show');
   }
@@ -208,7 +213,11 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
       def.init?.(b, handle);
       if (def.toplevel) {
         b.connect(handle, 'destroy', () => {
-          if (!destroying.has(handle)) hooks.onWindowClosed();
+          if (destroying.has(handle)) return;
+          const c = inst.container;
+          if (!c) return;
+          c.windows.delete(inst);
+          if (c.windows.size === 0) hooks.onWindowClosed();
         });
       }
       applyProps(inst, null, props);
@@ -279,6 +288,35 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
     NotPendingTransition: null,
     HostTransitionContext: createContext(null),
     resetFormInstance: () => {},
+    // React 0.34 reads the ViewTransition hooks on each transition and retry
+    // commit. maemo-react has no view transitions, so they do nothing.
+    startViewTransition: (
+      _state: unknown, _container: unknown, _types: unknown,
+      mutation: () => void, layout: () => void, _afterMutation: unknown, spawned: () => void,
+    ) => {
+      mutation();
+      layout();
+      spawned();
+      return null;
+    },
+    suspendOnActiveViewTransition: () => {},
+    applyViewTransitionName: () => {},
+    restoreViewTransitionName: () => {},
+    cancelViewTransitionName: () => {},
+    cancelRootViewTransitionName: () => {},
+    restoreRootViewTransitionName: () => {},
+    cloneRootViewTransitionContainer: () => null,
+    removeRootViewTransitionClone: () => {},
+    measureInstance: () => null,
+    measureClonedInstance: () => null,
+    wasInstanceInViewport: () => false,
+    hasInstanceChanged: () => false,
+    hasInstanceAffectedParent: () => false,
+    startGestureTransition: () => null,
+    stopViewTransition: () => {},
+    addViewTransitionFinishedListener: () => {},
+    getCurrentGestureOffset: () => 0,
+    createViewTransitionInstance: () => null,
     bindToConsole: (method: 'log' | 'warn' | 'error', args: unknown[]) =>
       Function.prototype.bind.call(console[method], console, ...args),
   };

@@ -23,14 +23,16 @@ export interface RendererOptions {
   onWindowClosed?: () => void;
   /** An error that no error boundary caught. Default: console.error. */
   onError?: (error: unknown, componentStack: string) => void;
+  /** An uncaught error ended the render. React removes the root. Default: nothing. */
+  onFatalError?: () => void;
 }
 
-function printError(error: unknown, componentStack: string) {
-  console.error('Uncaught error in a React component:', error, componentStack ? '\n' + componentStack : '');
+function printError(prefix: string, error: unknown, componentStack: string) {
+  console.error(prefix, error, componentStack ? '\n' + componentStack : '');
 }
 
 export function createRenderer(bridge: Bridge, platform: Platform, options: RendererOptions = {}): Renderer {
-  const onError = options.onError ?? printError;
+  const onError = options.onError ?? ((e, s) => printError('Uncaught error in a React component:', e, s));
   // eslint-disable-next-line prefer-const
   let reconciler: any;
   const host = createHostConfig(bridge, platform, {
@@ -39,12 +41,20 @@ export function createRenderer(bridge: Bridge, platform: Platform, options: Rend
   });
   reconciler = Reconciler(host.config);
 
-  const report = (error: unknown, info?: { componentStack?: string }) => onError(error, info?.componentStack ?? '');
+  const stackOf = (info?: { componentStack?: string | null }) => info?.componentStack ?? '';
+  const onUncaught = (error: unknown, info?: { componentStack?: string | null }) => {
+    onError(error, stackOf(info));
+    options.onFatalError?.();
+  };
+  const onCaught = (error: unknown, info?: { componentStack?: string | null }) =>
+    printError('Caught error in a React component:', error, stackOf(info));
+  const onRecoverable = (error: unknown, info?: { componentStack?: string | null }) =>
+    printError('Recoverable error in a React component:', error, stackOf(info));
 
   function createRoot(): Root {
     const container: Container = { windows: new Set() };
     const fiberRoot = reconciler.createContainer(
-      container, ConcurrentRoot, null, false, null, '', report, report, report, () => {},
+      container, ConcurrentRoot, null, false, null, '', onUncaught, onCaught, onRecoverable, () => {},
     );
     return {
       render(element) {
