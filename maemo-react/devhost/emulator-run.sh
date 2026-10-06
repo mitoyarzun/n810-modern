@@ -77,13 +77,18 @@ qemu-system-arm -M n810 -m 128 -kernel "$KERNEL" \
   -serial "file:$LOG" -display none \
   -monitor "unix:$MON,server,nowait" -no-reboot &
 QPID=$!
+# Stop QEMU when the script ends for any reason, also after an error or Ctrl-C.
+trap 'kill $QPID 2>/dev/null || true' EXIT
 
 shot_done=0
 for _ in $(seq 1 "$TIMEOUT"); do
   sleep 1
   if [ -n "${SHOT:-}" ] && [ $shot_done -eq 0 ] && grep -q '^MR-SHOT' "$LOG" 2>/dev/null; then
+    rm -f /tmp/mr-shot.ppm # a stale file must not pass as the new screenshot
     echo "screendump /tmp/mr-shot.ppm" | socat - "UNIX-CONNECT:$MON" >/dev/null
-    sleep 2
+    for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s /tmp/mr-shot.ppm ] && break; sleep 1; done
+    [ -s /tmp/mr-shot.ppm ] || { echo "no screenshot from QEMU"; exit 1; }
+    sleep 1
     python3 - "$SHOT" <<'PY'
 import sys, struct, zlib
 data = open('/tmp/mr-shot.ppm', 'rb').read()

@@ -1,7 +1,7 @@
 # GTK 2.10, GLib 2.12, Pango, Cairo, Hildon 2.0 and their X11 dependencies,
 # for building maemo-react against the Diablo sysroot. Use it together with
-# tools/diablo-sysroot.manifest:
-#   MANIFEST=maemo-react/devhost/sysroot-gtk.manifest tools/mk-sysroot.sh
+# tools/diablo-sysroot.manifest. Run this from maemo-react/ on the host:
+#   devhost/run.sh 'cd /work && MANIFEST=/repo/maemo-react/devhost/sysroot-gtk.manifest /repo/tools/mk-sysroot.sh /work/sysroot-diablo'
 # Fields: package<TAB>version<TAB>md5<TAB>pool-path
 dbus	1.0.2-0osso14	a738c9746da84516b1979c328639c996	pool/maemo4.1.2/free/d/dbus/dbus_1.0.2-0osso14_armel.deb
 debconf	1.4.70.osso2	133186eac7d58d8b206c45eba48bf1fc	pool/maemo4.1.2/free/d/debconf/debconf_1.4.70.osso2_all.deb
