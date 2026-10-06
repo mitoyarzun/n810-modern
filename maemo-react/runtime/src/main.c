@@ -31,6 +31,8 @@ static void register_modules(void)
 {
     mr_loader_init(mr_rt);
     mr_register_module("maemo:app", mr_init_app);
+    mr_bridge_init();
+    mr_register_module("maemo:gobject", mr_init_gobject);
 }
 
 /* --compile needs no display: package scripts run it over SSH. */

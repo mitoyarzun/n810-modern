@@ -2,7 +2,7 @@
 #ifndef MR_H
 #define MR_H
 
-#include <glib.h>
+#include <glib-object.h>
 #include "quickjs.h"
 
 #define MR_VERSION "0.1.0"
@@ -47,5 +47,21 @@ int mr_bc_write(const char *js_path, const uint8_t *buf, size_t len);
 /* app.c */
 void mr_app_set_args(int argc, char **argv);
 JSModuleDef *mr_init_app(JSContext *ctx, const char *name);
+
+/* gtype.c */
+GType mr_type_from_name(const char *name);
+
+/* convert.c */
+int mr_js_to_gvalue(JSContext *ctx, JSValueConst v, GValue *out, GParamSpec *ps, const char *what);
+JSValue mr_gvalue_to_js(JSContext *ctx, const GValue *v, int strict);
+
+/* bridge.c */
+extern double mr_bridge_ms;
+void mr_bridge_init(void);
+JSModuleDef *mr_init_gobject(JSContext *ctx, const char *name);
+GObject *mr_handle_object(int32_t h);
+int32_t mr_handle_of(GObject *obj);
+GObject *mr_arg_object(JSContext *ctx, JSValueConst v);
+int mr_bridge_handle_count(void);
 
 #endif
