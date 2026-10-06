@@ -68,3 +68,13 @@ test('names and types', () => {
   expect(tsType({ kind: 'flags', values: ['a', 'b'] })).toBe('Array<"a" | "b">');
   expect(tsType({ kind: 'color' })).toBe('string');
 });
+
+test('typegen and core list the same elements', async () => {
+  const { ELEMENTS: core } = await import('../../packages/core/src/elements.ts');
+  const { ELEMENTS: typegen } = await import('../emit.mjs');
+  expect(Object.keys(typegen).sort()).toEqual(Object.keys(core).sort());
+  for (const [name, [gtype]] of Object.entries(typegen)) {
+    const g = core[name].gtype;
+    expect(typeof g === 'function' ? g('hildon') : g).toBe(gtype);
+  }
+});

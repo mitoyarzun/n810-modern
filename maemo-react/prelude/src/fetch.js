@@ -154,6 +154,7 @@ export class Response extends Body {
       this.type = 'basic';
       return;
     }
+    init = init ?? {};
     const headers = new Headers(init.headers);
     super(Promise.resolve(bodyBytes(body, headers) || new Uint8Array(0)));
     this.status = init.status === undefined ? 200 : Number(init.status);
@@ -222,6 +223,12 @@ export function createFetch(http) {
         return;
       }
 
+      const redirect = init.redirect || (req ? req.redirect : 'follow');
+      if (redirect === 'error') {
+        reject(new TypeError("fetch: redirect 'error' is not supported"));
+        return;
+      }
+
       const chunks = [];
       let size = 0;
       let done = false;
@@ -241,7 +248,6 @@ export function createFetch(http) {
         if (response) failBody(err);
         else reject(err);
       };
-      const redirect = init.redirect || (req ? req.redirect : 'follow');
       const id = http.request(
         {
           method,

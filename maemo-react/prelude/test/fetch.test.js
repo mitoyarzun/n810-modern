@@ -108,6 +108,16 @@ describe('fetch', () => {
     await expect(createFetch(fakeHttp())('ftp://e.com/')).rejects.toThrow(/only http and https/);
   });
 
+  test("redirect: 'error' is rejected", async () => {
+    const http = fakeHttp();
+    await expect(createFetch(http)('https://e.com/', { redirect: 'error' })).rejects.toThrow(TypeError);
+    expect(http.calls.length).toBe(0);
+  });
+
+  test('a Response can have a null init', () => {
+    expect(new Response(null, null).status).toBe(200);
+  });
+
   test('redirect: manual', () => {
     const http = fakeHttp();
     createFetch(http)('https://e.com/', { redirect: 'manual' });
