@@ -58,7 +58,7 @@ test('another method with a body', async () => {
 
 test('the default User-Agent, and one from the caller', async () => {
   let r = await go({ url: BASE + '/echo' });
-  assertEqual(JSON.parse(text(r)).headers['user-agent'], 'maemo-react/0.1.0');
+  assertEqual(JSON.parse(text(r)).headers['user-agent'], 'maemo-react/0.2.0');
   r = await go({ url: BASE + '/echo', headers: [['User-Agent', 'mine']] });
   assertEqual(JSON.parse(text(r)).headers['user-agent'], 'mine');
 });
