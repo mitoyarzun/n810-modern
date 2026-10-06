@@ -1,0 +1,56 @@
+# maemo-react-host. Use build.sh, which sets the compiler for the target.
+TARGET ?= desktop
+BUILD  := build/$(TARGET)
+CC     ?= cc
+CFLAGS ?= -O2
+
+QJS         := vendor/quickjs
+QJS_VERSION := $(shell cat $(QJS)/VERSION)
+QJS_OBJ     := $(addprefix $(BUILD)/qjs/,quickjs.o libregexp.o libunicode.o cutils.o dtoa.o)
+SRC         := $(wildcard src/*.c)
+OBJ         := $(patsubst src/%.c,$(BUILD)/obj/%.o,$(SRC))
+HOST        := $(BUILD)/bin/maemo-react-host
+
+PKGS := gtk+-2.0
+ifeq ($(TARGET),diablo)
+PKGS        += hildon-1
+DEFS        := -DMR_HILDON
+CURL_CFLAGS := -I/work/out/opt/n810-modern/include
+CURL_LIBS   := -L/work/out/opt/n810-modern/lib -lcurl \
+               -Wl,-rpath-link,/work/out/opt/n810-modern/lib \
+               -Wl,-rpath-link,/work/sysroot-diablo/usr/lib
+else
+DEFS        :=
+CURL_CFLAGS := $(shell pkg-config --cflags libcurl)
+CURL_LIBS   := $(shell pkg-config --libs libcurl)
+endif
+GTK_CFLAGS := $(shell pkg-config --cflags $(PKGS))
+GTK_LIBS   := $(shell pkg-config --libs $(PKGS))
+
+QJS_CFLAGS  := $(CFLAGS) -std=gnu11 -fwrapv -funsigned-char -D_GNU_SOURCE \
+               -DCONFIG_VERSION=\"$(QJS_VERSION)\" -w
+HOST_CFLAGS := $(CFLAGS) -std=gnu99 -Wall -Wno-unused-parameter -Wno-deprecated-declarations -D_GNU_SOURCE \
+               -I$(QJS) -Isrc $(GTK_CFLAGS) $(CURL_CFLAGS) $(DEFS) \
+               -DMR_QJS_VERSION=\"$(QJS_VERSION)\"
+
+all: $(HOST)
+
+$(BUILD)/qjs/%.o: $(QJS)/%.c
+	@mkdir -p $(@D)
+	$(CC) $(QJS_CFLAGS) -c $< -o $@
+
+$(BUILD)/obj/%.o: src/%.c src/mr.h
+	@mkdir -p $(@D)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
+$(HOST): $(OBJ) $(QJS_OBJ)
+	@mkdir -p $(@D)
+	$(CC) $(LDFLAGS) -o $@ $^ $(GTK_LIBS) $(CURL_LIBS) -lm -ldl -lpthread -lrt
+ifeq ($(TARGET),diablo)
+	./check-glibc.sh $@
+endif
+
+clean:
+	rm -rf build
+
+.PHONY: all clean
