@@ -11,6 +11,16 @@
 #define MR_PLATFORM "hildon"
 #else
 #define MR_PLATFORM "desktop"
+/* closure.c */
+GClosure *mr_closure_new(JSContext *ctx, JSValueConst fn);
+int mr_closure_count(void);
+
+/* helpers.c */
+JSValue mr_call_helper(JSContext *ctx, GObject *o, const char *name, int argc, JSValueConst *argv);
+
+/* debug.c */
+JSModuleDef *mr_init_debug(JSContext *ctx, const char *name);
+
 #endif
 
 extern JSRuntime *mr_rt;
@@ -63,5 +73,15 @@ GObject *mr_handle_object(int32_t h);
 int32_t mr_handle_of(GObject *obj);
 GObject *mr_arg_object(JSContext *ctx, JSValueConst v);
 int mr_bridge_handle_count(void);
+
+/* closure.c */
+GClosure *mr_closure_new(JSContext *ctx, JSValueConst fn);
+int mr_closure_count(void);
+
+/* helpers.c */
+JSValue mr_call_helper(JSContext *ctx, GObject *o, const char *name, int argc, JSValueConst *argv);
+
+/* debug.c */
+JSModuleDef *mr_init_debug(JSContext *ctx, const char *name);
 
 #endif

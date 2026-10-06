@@ -197,11 +197,117 @@ static JSValue js_destroy(JSContext *ctx, JSValueConst this_val, int argc, JSVal
     return JS_UNDEFINED;
 }
 
+static JSValue js_connect(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    GObject *o = mr_arg_object(ctx, argv[0]);
+    const char *name;
+    guint id;
+    GQuark detail;
+    gulong hid;
+    if (!o)
+        return JS_EXCEPTION;
+    if (!JS_IsFunction(ctx, argv[2]))
+        return JS_ThrowTypeError(ctx, "connect: the handler must be a function");
+    if (!(name = JS_ToCString(ctx, argv[1])))
+        return JS_EXCEPTION;
+    if (!g_signal_parse_name(name, G_OBJECT_TYPE(o), &id, &detail, TRUE)) {
+        JS_ThrowTypeError(ctx, "%s has no signal '%s'", G_OBJECT_TYPE_NAME(o), name);
+        JS_FreeCString(ctx, name);
+        return JS_EXCEPTION;
+    }
+    JS_FreeCString(ctx, name);
+    hid = g_signal_connect_closure_by_id(o, id, detail, mr_closure_new(ctx, argv[2]), FALSE);
+    return JS_NewInt64(ctx, hid);
+}
+
+static GParamSpec *find_child_property(JSContext *ctx, GObject *parent, GObject *child, const char *name)
+{
+    GParamSpec *ps;
+    if (!GTK_IS_CONTAINER(parent)) {
+        JS_ThrowTypeError(ctx, "%s is not a container", G_OBJECT_TYPE_NAME(parent));
+        return NULL;
+    }
+    if (!GTK_IS_WIDGET(child) || gtk_widget_get_parent(GTK_WIDGET(child)) != GTK_WIDGET(parent)) {
+        JS_ThrowTypeError(ctx, "the %s is not a child of the %s", G_OBJECT_TYPE_NAME(child),
+                          G_OBJECT_TYPE_NAME(parent));
+        return NULL;
+    }
+    ps = gtk_container_class_find_child_property(G_OBJECT_GET_CLASS(parent), name);
+    if (!ps)
+        JS_ThrowTypeError(ctx, "%s has no child property '%s'", G_OBJECT_TYPE_NAME(parent), name);
+    return ps;
+}
+
+static JSValue js_child_set(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    double t0 = mr_now_ms();
+    GObject *parent = mr_arg_object(ctx, argv[0]);
+    GObject *child = parent ? mr_arg_object(ctx, argv[1]) : NULL;
+    const char *name;
+    GParamSpec *ps;
+    GValue v = { 0 };
+    int r;
+    if (!child || !(name = JS_ToCString(ctx, argv[2])))
+        return JS_EXCEPTION;
+    if (!(ps = find_child_property(ctx, parent, child, name))) {
+        JS_FreeCString(ctx, name);
+        return JS_EXCEPTION;
+    }
+    g_value_init(&v, G_PARAM_SPEC_VALUE_TYPE(ps));
+    r = mr_js_to_gvalue(ctx, argv[3], &v, ps, name);
+    if (r == 0)
+        gtk_container_child_set_property(GTK_CONTAINER(parent), GTK_WIDGET(child), name, &v);
+    g_value_unset(&v);
+    JS_FreeCString(ctx, name);
+    mr_bridge_ms += mr_now_ms() - t0;
+    return r == 0 ? JS_UNDEFINED : JS_EXCEPTION;
+}
+
+static JSValue js_child_get(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    GObject *parent = mr_arg_object(ctx, argv[0]);
+    GObject *child = parent ? mr_arg_object(ctx, argv[1]) : NULL;
+    const char *name;
+    GParamSpec *ps;
+    GValue v = { 0 };
+    JSValue r;
+    if (!child || !(name = JS_ToCString(ctx, argv[2])))
+        return JS_EXCEPTION;
+    if (!(ps = find_child_property(ctx, parent, child, name))) {
+        JS_FreeCString(ctx, name);
+        return JS_EXCEPTION;
+    }
+    g_value_init(&v, G_PARAM_SPEC_VALUE_TYPE(ps));
+    gtk_container_child_get_property(GTK_CONTAINER(parent), GTK_WIDGET(child), name, &v);
+    r = mr_gvalue_to_js(ctx, &v, 1);
+    g_value_unset(&v);
+    JS_FreeCString(ctx, name);
+    return r;
+}
+
+static JSValue js_call(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    GObject *o = mr_arg_object(ctx, argv[0]);
+    const char *name;
+    JSValue r;
+    if (!o || !(name = JS_ToCString(ctx, argv[1])))
+        return JS_EXCEPTION;
+    g_object_ref(o); /* a helper can emit a signal whose handler destroys o */
+    r = mr_call_helper(ctx, o, name, argc > 2 ? argc - 2 : 0, argv + 2);
+    g_object_unref(o);
+    JS_FreeCString(ctx, name);
+    return r;
+}
+
 static const JSCFunctionListEntry gobject_funcs[] = {
     JS_CFUNC_DEF("create", 1, js_create),
     JS_CFUNC_DEF("set", 3, js_set),
     JS_CFUNC_DEF("get", 2, js_get),
     JS_CFUNC_DEF("reset", 2, js_reset),
+    JS_CFUNC_DEF("connect", 3, js_connect),
+    JS_CFUNC_DEF("childSet", 4, js_child_set),
+    JS_CFUNC_DEF("childGet", 3, js_child_get),
+    JS_CFUNC_DEF("call", 2, js_call),
     JS_CFUNC_DEF("destroy", 1, js_destroy),
 };
 
