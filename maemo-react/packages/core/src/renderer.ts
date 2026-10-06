@@ -1,0 +1,70 @@
+/// <reference path="./react-reconciler.d.ts" />
+import type { ReactNode } from 'react';
+import Reconciler from 'react-reconciler';
+import { ConcurrentRoot } from 'react-reconciler/constants.js';
+import type { Bridge, Platform } from './bridge.js';
+import { createHostConfig, type Container } from './hostConfig.js';
+
+export interface Root {
+  render(element: ReactNode): void;
+  unmount(): void;
+}
+
+export interface Renderer {
+  createRoot(): Root;
+  /** Make a root and render into it. Returns when the widgets exist. */
+  render(element: ReactNode): Root;
+  /** Run fn as an event handler: its updates render before flushSync returns. */
+  flushSync<T>(fn: () => T): T;
+}
+
+export interface RendererOptions {
+  /** The user closed a window. Default: nothing. */
+  onWindowClosed?: () => void;
+  /** An error that no error boundary caught. Default: console.error. */
+  onError?: (error: unknown, componentStack: string) => void;
+}
+
+function printError(error: unknown, componentStack: string) {
+  console.error('Uncaught error in a React component:', error, componentStack ? '\n' + componentStack : '');
+}
+
+export function createRenderer(bridge: Bridge, platform: Platform, options: RendererOptions = {}): Renderer {
+  const onError = options.onError ?? printError;
+  // eslint-disable-next-line prefer-const
+  let reconciler: any;
+  const host = createHostConfig(bridge, platform, {
+    onWindowClosed: options.onWindowClosed ?? (() => {}),
+    flushSync: () => reconciler.flushSyncWork(),
+  });
+  reconciler = Reconciler(host.config);
+
+  const report = (error: unknown, info?: { componentStack?: string }) => onError(error, info?.componentStack ?? '');
+
+  function createRoot(): Root {
+    const container: Container = { windows: new Set() };
+    const fiberRoot = reconciler.createContainer(
+      container, ConcurrentRoot, null, false, null, '', report, report, report, () => {},
+    );
+    return {
+      render(element) {
+        reconciler.updateContainerSync(element, fiberRoot, null, null);
+        reconciler.flushSyncWork();
+      },
+      unmount() {
+        reconciler.updateContainerSync(null, fiberRoot, null, null);
+        reconciler.flushSyncWork();
+      },
+    };
+  }
+
+  return {
+    createRoot,
+    render(element) {
+      const root = createRoot();
+      root.render(element);
+      return root;
+    },
+    flushSync: (fn) => host.runDiscrete(fn),
+  };
+}
