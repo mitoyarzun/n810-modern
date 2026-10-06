@@ -9,5 +9,8 @@
   },
   "dependencies": {
     "react-reconciler": "0.34.0"
+  },
+  "devDependencies": {
+    "@maemo-react/types": "0.1.0"
   }
 }
