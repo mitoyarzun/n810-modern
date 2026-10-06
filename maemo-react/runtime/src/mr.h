@@ -26,6 +26,7 @@ void mr_report_exception(JSContext *ctx);
 void mr_quit(int code);
 int mr_quit_requested(void);
 int mr_exit_code(void);
+void mr_timers_init(JSContext *ctx);
 
 /* console.c */
 void mr_console_init(JSContext *ctx);

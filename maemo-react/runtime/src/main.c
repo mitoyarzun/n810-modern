@@ -53,6 +53,7 @@ int main(int argc, char **argv)
     mr_ctx = JS_NewContext(mr_rt);
     mr_loop_init(mr_rt);
     mr_console_init(mr_ctx);
+    mr_timers_init(mr_ctx);
     mr_loader_init(mr_rt);
     mr_register_module("maemo:app", mr_init_app);
     mr_app_set_args(argc - first, argv + first);
