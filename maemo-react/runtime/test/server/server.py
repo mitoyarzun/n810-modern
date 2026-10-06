@@ -44,6 +44,8 @@ class Handler(BaseHTTPRequestHandler):
             self.echo()
         elif self.path == '/redirect':
             self.send(302, b'', 'text/plain', [('Location', '/json')])
+        elif self.path == '/redirect-file':
+            self.send(302, b'', 'text/plain', [('Location', 'file:///etc/hosts')])
         elif self.path == '/slow':
             time.sleep(3)
             self.send(200, b'slow')

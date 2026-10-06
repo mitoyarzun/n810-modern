@@ -121,7 +121,7 @@ static void emit_later(Req *r, JSValue ev)
     *copy = ev;
     g_queue_push_tail(r->pending, copy);
     if (!r->flush_source)
-        r->flush_source = g_idle_add(on_flush, GINT_TO_POINTER(r->id));
+        r->flush_source = g_idle_add_full(G_PRIORITY_DEFAULT, on_flush, GINT_TO_POINTER(r->id), NULL);
 }
 
 static void send_headers(Req *r)
@@ -303,23 +303,40 @@ static const char *opt_string(JSContext *ctx, JSValueConst opts, const char *nam
     return s;
 }
 
+/* An HTTP token: the characters allowed in a method and in a header name. */
+static gboolean is_token(const char *s)
+{
+    if (!*s)
+        return FALSE;
+    for (; *s; s++) {
+        if (!g_ascii_isalnum(*s) && !strchr("!#$%&'*+-.^_`|~", *s))
+            return FALSE;
+    }
+    return TRUE;
+}
+
 static int add_headers(JSContext *ctx, Req *r, JSValueConst opts)
 {
     JSValue list = JS_GetPropertyStr(ctx, opts, "headers");
     gboolean has_agent = FALSE;
     uint32_t i, n = 0;
+    int rc = 0;
     if (JS_IsArray(ctx, list)) {
         JSValue lenv = JS_GetPropertyStr(ctx, list, "length");
         JS_ToUint32(ctx, &n, lenv);
         JS_FreeValue(ctx, lenv);
     }
-    for (i = 0; i < n; i++) {
+    for (i = 0; i < n && rc == 0; i++) {
         JSValue pair = JS_GetPropertyUint32(ctx, list, i);
         JSValue k = JS_GetPropertyUint32(ctx, pair, 0);
         JSValue v = JS_GetPropertyUint32(ctx, pair, 1);
+        size_t vlen = 0;
         const char *ks = JS_ToCString(ctx, k);
-        const char *vs = JS_ToCString(ctx, v);
-        if (ks && vs) {
+        const char *vs = JS_ToCStringLen(ctx, &vlen, v);
+        if (ks && vs && (!is_token(ks) || strpbrk(vs, "\r\n") || strlen(vs) != vlen)) {
+            JS_ThrowTypeError(ctx, "request: bad header \"%s\"", ks);
+            rc = -1;
+        } else if (ks && vs) {
             gchar *line = g_strdup_printf("%s: %s", ks, vs);
             r->req_headers = curl_slist_append(r->req_headers, line);
             g_free(line);
@@ -335,6 +352,8 @@ static int add_headers(JSContext *ctx, Req *r, JSValueConst opts)
         JS_FreeValue(ctx, pair);
     }
     JS_FreeValue(ctx, list);
+    if (rc < 0)
+        return rc;
     if (!has_agent)
         r->req_headers = curl_slist_append(r->req_headers, "User-Agent: maemo-react/" MR_VERSION);
     r->req_headers = curl_slist_append(r->req_headers, "Expect:"); /* no 100-continue wait */
@@ -349,7 +368,11 @@ static int set_method_and_body(JSContext *ctx, Req *r, JSValueConst opts)
     uint8_t *buf = NULL;
     size_t len = 0;
     int rc = 0;
-    if (!JS_IsUndefined(body) && !JS_IsNull(body)) {
+    if (method && !is_token(method)) {
+        JS_ThrowTypeError(ctx, "request: bad method");
+        rc = -1;
+    }
+    if (rc == 0 && !JS_IsUndefined(body) && !JS_IsNull(body)) {
         buf = JS_GetArrayBuffer(ctx, &len, body); /* a TypeError if it is not one */
         if (!buf)
             rc = -1;
@@ -398,8 +421,7 @@ static JSValue js_request(JSContext *ctx, JSValueConst this_val, int argc, JSVal
     curl_easy_setopt(r->easy, CURLOPT_URL, url); /* curl copies strings */
     JS_FreeCString(ctx, url);
 
-    add_headers(ctx, r, opts);
-    if (set_method_and_body(ctx, r, opts) < 0) {
+    if (add_headers(ctx, r, opts) < 0 || set_method_and_body(ctx, r, opts) < 0) {
         g_hash_table_insert(requests, GINT_TO_POINTER(r->id), r);
         req_free(r);
         return JS_EXCEPTION;
@@ -418,6 +440,9 @@ static JSValue js_request(JSContext *ctx, JSValueConst this_val, int argc, JSVal
     curl_easy_setopt(r->easy, CURLOPT_CONNECTTIMEOUT_MS, 30000L);
     curl_easy_setopt(r->easy, CURLOPT_FOLLOWLOCATION, (long)follow);
     curl_easy_setopt(r->easy, CURLOPT_MAXREDIRS, 20L);
+    /* JavaScript must not reach file:, ftp: and the like, also by redirect. */
+    curl_easy_setopt(r->easy, CURLOPT_PROTOCOLS_STR, "http,https");
+    curl_easy_setopt(r->easy, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
     curl_easy_setopt(r->easy, CURLOPT_ACCEPT_ENCODING, ""); /* gzip and deflate */
     curl_easy_setopt(r->easy, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(r->easy, CURLOPT_ERRORBUFFER, r->error);

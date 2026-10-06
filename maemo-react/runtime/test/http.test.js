@@ -126,6 +126,54 @@ test('abort from inside the data handler', async () => {
   assertEqual(types, ['headers', 'data']);
 });
 
+test('a file: URL gives an error event and no data', async () => {
+  const r = await go({ url: 'file:///etc/hosts' });
+  assertEqual(r.types, ['error']);
+});
+
+test('a redirect to a file: URL is not followed', async () => {
+  const r = await go({ url: BASE + '/redirect-file' });
+  assertEqual(r.last.type, 'error');
+  assert(!r.types.includes('data'), r.types.join());
+});
+
+test('request() refuses CR, LF and bad names in headers and methods', async () => {
+  const url = BASE + '/echo';
+  const cb = () => {};
+  assertThrows(() => request({ url, headers: [['X-A', 'a\r\nX-B: b']] }, cb), /TypeError/);
+  assertThrows(() => request({ url, headers: [['X-A', 'a\nb']] }, cb), /TypeError/);
+  assertThrows(() => request({ url, headers: [['X\nA', 'a']] }, cb), /TypeError/);
+  assertThrows(() => request({ url, headers: [['X:A', 'a']] }, cb), /TypeError/);
+  assertThrows(() => request({ url, headers: [['X A', 'a']] }, cb), /TypeError/);
+  assertThrows(() => request({ url, headers: [['', 'a']] }, cb), /TypeError/);
+  assertThrows(() => request({ url, headers: [['X-A', 'a\0b']] }, cb), /TypeError/);
+  assertThrows(() => request({ url, method: 'GET\r\nX: y' }, cb), /TypeError/);
+  assertThrows(() => request({ url, method: 'GE T' }, cb), /TypeError/);
+  const e = assertThrows(() => request({ url, headers: [['X\nA', 'a']] }, cb), /TypeError/);
+  assert(String(e.message).includes('X'), 'the message names the header');
+  const r = await go({ url, headers: [['X-Ok', 'fine']], method: 'DELETE' });
+  const echo = JSON.parse(text(r));
+  assertEqual([echo.method, echo.headers['x-ok']], ['DELETE', 'fine']);
+});
+
+test('a request started inside a headers handler reaches end', async () => {
+  const second = new Promise((resolve) => {
+    let started = false;
+    request({ url: BASE + '/json' }, (ev) => {
+      if (ev.type === 'headers' && !started) {
+        started = true;
+        const types = [];
+        request({ url: BASE + '/json' }, (e2) => {
+          types.push(e2.type);
+          if (e2.type === 'end' || e2.type === 'error') resolve(types);
+        });
+      }
+    });
+  });
+  const types = await second;
+  assertEqual(types[types.length - 1], 'end');
+});
+
 test('bad arguments', () => {
   assertThrows(() => request({ url: BASE }, null), /TypeError/);
   assertThrows(() => request({ url: BASE, body: 'not a buffer' }, () => {}), /TypeError/);
