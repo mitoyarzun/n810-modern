@@ -74,7 +74,7 @@ static int eval_module(JSContext *ctx, JSValue fn)
         mr_report_exception(ctx);
         return -1;
     }
-    ret = JS_EvalFunction(ctx, fn);
+    ret = mr_eval_function(ctx, fn);
     if (JS_IsException(ret)) {
         mr_report_exception(ctx);
         return -1;

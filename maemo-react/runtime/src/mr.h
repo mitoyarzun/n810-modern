@@ -21,6 +21,7 @@ extern int mr_test_mode;
 void mr_loop_init(JSRuntime *rt);
 JSValue mr_call(JSValueConst fn, JSValueConst this_val, int argc, JSValueConst *argv);
 void mr_drain_jobs(void);
+JSValue mr_eval_function(JSContext *ctx, JSValue fn);
 void mr_report_exception(JSContext *ctx);
 void mr_quit(int code);
 int mr_quit_requested(void);

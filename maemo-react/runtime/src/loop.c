@@ -113,6 +113,17 @@ JSValue mr_call(JSValueConst fn, JSValueConst this_val, int argc, JSValueConst *
     return r;
 }
 
+/* Evaluate a module function. Its top-level code is JavaScript on the stack,
+   so jobs must not run until it returns. Takes ownership of fn. */
+JSValue mr_eval_function(JSContext *ctx, JSValue fn)
+{
+    JSValue r;
+    call_depth++;
+    r = JS_EvalFunction(ctx, fn);
+    call_depth--;
+    return r;
+}
+
 void mr_quit(int code)
 {
     if (!quit_requested)
