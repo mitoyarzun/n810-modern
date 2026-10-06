@@ -6,7 +6,11 @@ type El<K extends keyof MaemoIntrinsicElements> = MaemoIntrinsicElements[K];
 
 export type WindowProps = El<'hildon-window'>;
 
-/** A top-level window: a HildonWindow on the tablet. It takes one child. */
+/**
+ * A top-level window: a HildonWindow on the tablet. It takes one child and,
+ * as a second child, a Menu. Do not pass visible: the renderer shows the
+ * window when its content exists.
+ */
 export function Window(props: WindowProps) {
   return <hildon-window {...props} />;
 }
@@ -17,7 +21,7 @@ export type BoxProps = Omit<El<'gtk-vbox'>, 'children'> & {
   children?: ReactNode;
 };
 
-/** A row or a column of children. */
+/** A row or a column of children. A change of vertical makes a new widget. */
 export function Box({ vertical = false, ...rest }: BoxProps) {
   return vertical ? <gtk-vbox {...rest} /> : <gtk-hbox {...rest} />;
 }
@@ -98,4 +102,85 @@ export function List<Row extends ListRow>({ data, columns, onSelect, onToggle, h
       />
     </ScrolledWindow>
   );
+}
+
+export type ToggleButtonProps = Omit<El<'gtk-toggle-button'>, 'onToggled'> & {
+  /** Called with the new state after each change. */
+  onToggle?: (active: boolean) => void;
+};
+
+/** A button that stays pressed. The children are its label. */
+export function ToggleButton({ onToggle, ...rest }: ToggleButtonProps) {
+  return <gtk-toggle-button {...rest} onToggled={onToggle ? (target: WidgetTarget) => onToggle(target.get('active') === true) : undefined} />;
+}
+
+export type CheckButtonProps = Omit<El<'gtk-check-button'>, 'onToggled'> & {
+  onToggle?: (active: boolean) => void;
+};
+
+/** A check box with a label. */
+export function CheckButton({ onToggle, ...rest }: CheckButtonProps) {
+  return <gtk-check-button {...rest} onToggled={onToggle ? (target: WidgetTarget) => onToggle(target.get('active') === true) : undefined} />;
+}
+
+export type ScaleProps = Omit<El<'gtk-hscale'>, 'children'> & {
+  /** A vertical slider. Default: horizontal. */
+  vertical?: boolean;
+};
+
+/**
+ * A slider. onChangeValue runs when the user releases it (or changes it with
+ * a key), not during the drag. digits defaults to 0: whole numbers.
+ */
+export function Scale({ vertical = false, digits = 0, ...rest }: ScaleProps) {
+  return vertical ? <gtk-vscale digits={digits} {...rest} /> : <gtk-hscale digits={digits} {...rest} />;
+}
+
+export type ComboBoxProps = Omit<El<'gtk-combo-box'>, 'onChanged' | 'children'> & {
+  /** Called with the index and the item after the user picks a row. */
+  onChangeActive?: (index: number, item: string | undefined) => void;
+};
+
+/** A drop-down list of text items. active is the index of the chosen item, -1 for none. */
+export function ComboBox({ items, onChangeActive, ...rest }: ComboBoxProps) {
+  return (
+    <gtk-combo-box
+      {...rest}
+      items={items}
+      onChanged={
+        onChangeActive
+          ? (target: WidgetTarget) => {
+              const i = Number(target.get('active'));
+              onChangeActive(i, items?.[i]);
+            }
+          : undefined
+      }
+    />
+  );
+}
+
+export type MenuProps = { children?: ReactNode };
+
+/** The menu of a Window. Put it inside the Window, next to the content. */
+export function Menu(props: MenuProps) {
+  return <gtk-menu {...props} />;
+}
+
+export type MenuItemProps = Omit<El<'gtk-menu-item'>, 'children' | 'onActivate'> & {
+  children?: string | number | Array<string | number>;
+  onActivate?: () => void;
+};
+
+/** An item of a Menu. The children are its text. */
+export function MenuItem({ children, onActivate, ...rest }: MenuItemProps) {
+  return (
+    <gtk-menu-item {...rest} onActivate={onActivate ? () => onActivate() : undefined}>
+      <gtk-label xalign={0}>{children}</gtk-label>
+    </gtk-menu-item>
+  );
+}
+
+/** A line between menu items. */
+export function MenuSeparator() {
+  return <gtk-separator-menu-item />;
 }

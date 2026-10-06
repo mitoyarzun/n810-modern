@@ -557,3 +557,21 @@ describe('element extensions', () => {
     expect(host.windowHandle()).toBeNull();
   });
 });
+
+describe('banner', () => {
+  test('goes to the newest shown window, or to the log without a window', () => {
+    const t = setup();
+    const logged: string[] = [];
+    const original = console.log;
+    console.log = (...args: unknown[]) => logged.push(args.join(' '));
+    try {
+      t.renderer.banner('no window yet');
+      t.renderer.render(<hildon-window title="a" />);
+      t.renderer.banner('Saved');
+    } finally {
+      console.log = original;
+    }
+    expect(logged).toEqual(['banner: no window yet']);
+    expect(t.ops).toContainEqual(['call', t.ofType('HildonWindow')[0], 'window.banner', 'Saved']);
+  });
+});

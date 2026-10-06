@@ -17,6 +17,12 @@ interface FakeObject {
   selected: number;
   /** For a tree view: the GtkTreeSelection, made on the first treeView.selection. */
   selection: Handle | null;
+  /** For a range: the value, clamped to the range. */
+  value: number;
+  min: number;
+  max: number;
+  /** For a combo box: the text rows. */
+  items: string[];
 }
 
 /** A bridge that keeps a widget tree in memory and records each operation. */
@@ -43,7 +49,7 @@ export function fakeBridge() {
   const bridge: Bridge = {
     create(type) {
       const h = next++;
-      objects.set(h, { type, props: {}, handlers: new Map(), parent: null, children: [], destroyed: false, menu: null, rows: [], columns: [], selected: -1, selection: null });
+      objects.set(h, { type, props: {}, handlers: new Map(), parent: null, children: [], destroyed: false, menu: null, rows: [], columns: [], selected: -1, selection: null, value: 0, min: 0, max: 0, items: [] });
       ops.push(['create', type, h]);
       return h;
     },
@@ -181,6 +187,34 @@ export function fakeBridge() {
         case 'column.pack':
         case 'column.addAttribute':
           return undefined;
+        case 'range.setRange':
+          o.min = args[0] as number;
+          o.max = args[1] as number;
+          return undefined;
+        case 'range.setIncrements':
+          return undefined;
+        case 'range.setValue': {
+          const v = Math.min(o.max, Math.max(o.min, args[0] as number));
+          if (v !== o.value) {
+            o.value = v;
+            emit(h, 'value-changed');
+          }
+          return undefined;
+        }
+        case 'range.getValue':
+          return o.value;
+        case 'comboBox.setItems':
+          o.items = (args[0] as string[]).slice();
+          // GTK: the rows go away, so an active row becomes -1 and changed is emitted.
+          if (o.props.active !== undefined && o.props.active !== -1) {
+            o.props.active = -1;
+            emit(h, 'changed');
+          }
+          return undefined;
+        case 'comboBox.activeText': {
+          const i = o.props.active as number | undefined;
+          return i === undefined || i < 0 ? null : (o.items[i] ?? null);
+        }
         default:
           return undefined;
       }
@@ -217,6 +251,12 @@ export function fakeBridge() {
       if (o.selected === index) return;
       o.selected = index;
       if (o.selection !== null) emit(o.selection, 'changed');
+    },
+    valueOf: (h: Handle) => obj(h).value,
+    itemsOf: (h: Handle) => obj(h).items,
+    /** Move the slider as the user does; GTK then emits value-changed on the release. */
+    drag(h: Handle, value: number) {
+      bridge.call(h, 'range.setValue', value);
     },
   };
 }

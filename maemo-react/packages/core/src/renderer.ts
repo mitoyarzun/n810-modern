@@ -18,6 +18,8 @@ export interface Renderer {
   flushSync<T>(fn: () => T): T;
   /** The handle of the newest shown window, or null. */
   windowHandle(): Handle | null;
+  /** Show a Hildon banner on the newest window. Without a window, log it. */
+  banner(text: string): void;
   /** Mute or unmute the instance of a widget (for tests). */
   muteInstance(h: Handle, muted: boolean): void;
 }
@@ -87,6 +89,14 @@ export function createRenderer(bridge: Bridge, platform: Platform, options: Rend
     },
     flushSync: (fn) => host.runDiscrete(fn),
     windowHandle: () => host.windowHandle(),
+    banner(text) {
+      const w = host.windowHandle();
+      if (w === null) {
+        console.log('banner: ' + text);
+        return;
+      }
+      bridge.call(w, 'window.banner', text);
+    },
     muteInstance: (h, muted) => host.muteInstance(h, muted),
   };
 }

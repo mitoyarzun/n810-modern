@@ -17,3 +17,5 @@ export const render = renderer.render;
 export const createRoot = renderer.createRoot;
 /** Run fn like an event handler: its updates render before flushSync returns. */
 export const flushSync = renderer.flushSync;
+/** Show a Hildon banner with the text (hildon_banner_show_information). */
+export const banner = renderer.banner;

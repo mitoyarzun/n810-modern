@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { createRenderer } from '../../core/src/renderer.js';
 import { fakeBridge } from '../../core/test/fakeBridge.js';
-import { Box, Button, Entry, Label, List, ScrolledWindow, Window } from '../src/index.js';
+import { Box, Button, CheckButton, ComboBox, Entry, Label, List, Menu, MenuItem, MenuSeparator, Scale, ScrolledWindow, ToggleButton, Window } from '../src/index.js';
 
 function setup() {
   const fake = fakeBridge();
@@ -109,5 +109,84 @@ describe('widgets', () => {
       </Window>,
     );
     expect(t.props(t.ofType('GtkTreeView')[0])['headers-visible']).toBe(false);
+  });
+  test('ToggleButton and CheckButton give the new state to onToggle', () => {
+    const t = setup();
+    const got: boolean[] = [];
+    t.renderer.render(
+      <Window>
+        <Box>
+          <ToggleButton active={false} onToggle={(a) => got.push(a)}>
+            Favorite
+          </ToggleButton>
+          <CheckButton active onToggle={(a) => got.push(a)}>
+            Check
+          </CheckButton>
+        </Box>
+      </Window>,
+    );
+    const [tb] = t.ofType('GtkToggleButton');
+    const [cb] = t.ofType('GtkCheckButton');
+    expect([t.props(tb).label, t.props(tb).active, t.props(cb).active]).toEqual(['Favorite', false, true]);
+    t.poke(tb, 'active', true);
+    t.emit(tb, 'toggled');
+    t.poke(cb, 'active', false);
+    t.emit(cb, 'toggled');
+    expect(got).toEqual([true, false]);
+  });
+
+  test('Scale is horizontal by default, vertical on request, with 0 digits', () => {
+    const t = setup();
+    const got: number[] = [];
+    t.renderer.render(
+      <Window>
+        <Box>
+          <Scale min={0} max={10} value={3} onChangeValue={(v) => got.push(v)} />
+          <Scale vertical digits={1} />
+        </Box>
+      </Window>,
+    );
+    const [h] = t.ofType('GtkHScale');
+    const [v] = t.ofType('GtkVScale');
+    expect([t.props(h).digits, t.props(v).digits]).toEqual([0, 1]);
+    t.drag(h, 7);
+    expect(got).toEqual([7]);
+  });
+
+  test('ComboBox gives the index and the item to onChangeActive', () => {
+    const t = setup();
+    const got: unknown[] = [];
+    t.renderer.render(
+      <Window>
+        <ComboBox items={['heat', 'cool']} active={0} onChangeActive={(i, item) => got.push([i, item])} />
+      </Window>,
+    );
+    const [c] = t.ofType('GtkComboBox');
+    t.poke(c, 'active', 1);
+    t.emit(c, 'changed');
+    expect(got).toEqual([[1, 'cool']]);
+  });
+
+  test('Menu, MenuItem and MenuSeparator make the window menu', () => {
+    const t = setup();
+    let n = 0;
+    t.renderer.render(
+      <Window>
+        <Box />
+        <Menu>
+          <MenuItem onActivate={() => n++}>Reconnect</MenuItem>
+          <MenuSeparator />
+          <MenuItem>About</MenuItem>
+        </Menu>
+      </Window>,
+    );
+    const [win] = t.ofType('HildonWindow');
+    const [menu] = t.ofType('GtkMenu');
+    expect(t.menuOf(win)).toBe(menu);
+    const items = t.childrenOf(menu);
+    expect(items.map((h) => t.typeOf(h))).toEqual(['GtkMenuItem', 'GtkSeparatorMenuItem', 'GtkMenuItem']);
+    expect(t.props(t.childrenOf(items[0])[0])).toMatchObject({ label: 'Reconnect', xalign: 0 });
+    t.emit(items[0], 'activate');
+    expect(n).toBe(1);
   });
 });
