@@ -84,6 +84,20 @@ test('a window menu: items, order, set, replace and remove', () => {
   assertEqual(stats().handles, before);
 });
 
+test('a window menu destroyed first leaves no stale pointer in the window', () => {
+  const before = stats().handles;
+  const w = create(WINDOW);
+  const m = create('GtkMenu');
+  call(w, 'window.setMenu', m);
+  destroy(m); // the window still has the menu: it must not keep a stale pointer
+  call(w, 'window.setMenu', null);
+  const m2 = create('GtkMenu');
+  call(w, 'window.setMenu', m2);
+  destroy(m2);
+  destroy(w);
+  assertEqual(stats().handles, before);
+});
+
 test('window.banner shows a banner on Hildon and prints on the desktop', () => {
   const w = create(WINDOW);
   call(w, 'window.registerProgram');

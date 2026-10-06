@@ -529,13 +529,26 @@ static JSValue h_menu_reorder(JSContext *ctx, GObject *o, int argc, JSValueConst
 }
 
 /* The desktop dev host has no Hildon menu key: the window menu pops up on a
-   right click in the window. */
+   right click in the window. The slot holds a weak pointer to the menu. GLib
+   clears it when the menu is finalized, so the window never keeps a freed menu. */
+typedef struct {
+    GtkWidget *menu;
+} MenuSlot;
+
+static void menu_slot_free(gpointer data)
+{
+    MenuSlot *slot = data;
+    if (slot->menu)
+        g_object_remove_weak_pointer(G_OBJECT(slot->menu), (gpointer *)&slot->menu);
+    g_free(slot);
+}
+
 static gboolean popup_window_menu(GtkWidget *w, GdkEventButton *ev, gpointer data)
 {
-    GtkWidget *menu = g_object_get_data(G_OBJECT(w), "mr-menu");
-    if (!menu || ev->button != 3)
+    MenuSlot *slot = g_object_get_data(G_OBJECT(w), "mr-menu-slot");
+    if (!slot || !slot->menu || ev->button != 3)
         return FALSE;
-    gtk_menu_popup(GTK_MENU(menu), NULL, NULL, NULL, NULL, ev->button, ev->time);
+    gtk_menu_popup(GTK_MENU(slot->menu), NULL, NULL, NULL, NULL, ev->button, ev->time);
     return TRUE;
 }
 
@@ -554,12 +567,20 @@ static JSValue h_window_set_menu(JSContext *ctx, GObject *o, int argc, JSValueCo
         return JS_UNDEFINED;
     }
 #endif
-    if (!g_object_get_data(o, "mr-menu-press")) {
-        gtk_widget_add_events(GTK_WIDGET(o), GDK_BUTTON_PRESS_MASK);
-        g_signal_connect(o, "button-press-event", G_CALLBACK(popup_window_menu), NULL);
-        g_object_set_data(o, "mr-menu-press", GINT_TO_POINTER(1));
+    {
+        MenuSlot *slot = g_object_get_data(o, "mr-menu-slot");
+        if (!slot) {
+            slot = g_new0(MenuSlot, 1);
+            g_object_set_data_full(o, "mr-menu-slot", slot, menu_slot_free);
+            gtk_widget_add_events(GTK_WIDGET(o), GDK_BUTTON_PRESS_MASK);
+            g_signal_connect(o, "button-press-event", G_CALLBACK(popup_window_menu), NULL);
+        }
+        if (slot->menu)
+            g_object_remove_weak_pointer(G_OBJECT(slot->menu), (gpointer *)&slot->menu);
+        slot->menu = menu;
+        if (menu)
+            g_object_add_weak_pointer(G_OBJECT(menu), (gpointer *)&slot->menu);
     }
-    g_object_set_data(o, "mr-menu", menu);
     return JS_UNDEFINED;
 }
 
