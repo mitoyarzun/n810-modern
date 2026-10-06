@@ -124,9 +124,16 @@ static JSValue js_set(JSContext *ctx, JSValueConst this_val, int argc, JSValueCo
         return JS_EXCEPTION;
     }
     g_value_init(&v, G_PARAM_SPEC_VALUE_TYPE(ps));
-    what = g_strdup_printf("%s.%s", G_OBJECT_TYPE_NAME(o), name);
-    r = mr_js_to_gvalue(ctx, argv[2], &v, ps, what);
-    g_free(what);
+    /* Convert with the short name. Build the full name "Type.property" only
+       when the conversion fails: it then runs again to make the message. */
+    r = mr_js_to_gvalue(ctx, argv[2], &v, ps, name);
+    if (r != 0) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        what = g_strdup_printf("%s.%s", G_OBJECT_TYPE_NAME(o), name);
+        g_value_reset(&v);
+        r = mr_js_to_gvalue(ctx, argv[2], &v, ps, what);
+        g_free(what);
+    }
     if (r == 0)
         g_object_set_property(o, name, &v);
     g_value_unset(&v);

@@ -30,7 +30,7 @@ static CURLM *multi;
 static GHashTable *requests; /* id -> Req */
 static int next_id = 1;
 static guint timer_source;
-static int in_callback; /* curl forbids removing a handle inside its callbacks */
+static int in_emit; /* above zero while an event runs in JavaScript: abort must not free the request at once */
 
 static void check_done(void);
 
@@ -83,9 +83,9 @@ static JSValue new_event(const char *type)
 static void emit(Req *r, JSValue ev)
 {
     JSValue res;
-    in_callback++;
+    in_emit++;
     res = mr_call(r->cb, JS_UNDEFINED, 1, (JSValueConst *)&ev);
-    in_callback--;
+    in_emit--;
     JS_FreeValue(mr_ctx, res);
     JS_FreeValue(mr_ctx, ev);
 }
@@ -469,7 +469,7 @@ static JSValue js_abort(JSContext *ctx, JSValueConst this_val, int argc, JSValue
     if (!r || r->aborted)
         return JS_UNDEFINED;
     r->aborted = TRUE;
-    if (in_callback)
+    if (in_emit)
         g_idle_add(free_aborted, GINT_TO_POINTER(id));
     else
         req_free(r);

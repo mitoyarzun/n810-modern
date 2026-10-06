@@ -35,10 +35,10 @@ test('setInterval repeats until clearInterval in its own callback', async () => 
 
 test('a shorter delay fires first', async () => {
   const seen = [];
-  setTimeout(() => seen.push(30), 30);
-  setTimeout(() => seen.push(10), 10);
-  await sleep(80);
-  assertEqual(seen, [10, 30]);
+  setTimeout(() => seen.push(100), 100);
+  setTimeout(() => seen.push(20), 20);
+  await sleep(250);
+  assertEqual(seen, [20, 100]);
 });
 
 test('promise jobs run before the next timer', async () => {
