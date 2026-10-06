@@ -16,6 +16,8 @@ typedef struct {
     gchar *status_text;
     gboolean headers_sent;
     gboolean aborted;
+    GQueue *pending;   /* events for JavaScript, as JSValue pointers */
+    guint flush_source;
     char error[CURL_ERROR_SIZE];
 } Req;
 
@@ -43,8 +45,21 @@ static void clear_headers(Req *r)
     g_ptr_array_set_size(r->values, 0);
 }
 
+static void drop_pending(Req *r)
+{
+    JSValue *ev;
+    while ((ev = g_queue_pop_head(r->pending)) != NULL) {
+        JS_FreeValue(mr_ctx, *ev);
+        g_free(ev);
+    }
+}
+
 static void req_free(Req *r)
 {
+    if (r->flush_source)
+        g_source_remove(r->flush_source);
+    drop_pending(r);
+    g_queue_free(r->pending);
     g_hash_table_remove(requests, GINT_TO_POINTER(r->id));
     curl_multi_remove_handle(multi, r->easy);
     curl_easy_cleanup(r->easy);
@@ -75,6 +90,40 @@ static void emit(Req *r, JSValue ev)
     JS_FreeValue(mr_ctx, ev);
 }
 
+/* Give the queued events to JavaScript. */
+static void flush_req(Req *r)
+{
+    JSValue *ev;
+    while (!r->aborted && (ev = g_queue_pop_head(r->pending)) != NULL) {
+        emit(r, *ev);
+        g_free(ev);
+    }
+    if (r->aborted)
+        drop_pending(r);
+}
+
+static gboolean on_flush(gpointer data)
+{
+    Req *r = g_hash_table_lookup(requests, data);
+    if (r) {
+        r->flush_source = 0;
+        flush_req(r);
+    }
+    return FALSE;
+}
+
+/* curl calls on_header and on_write. JavaScript must not run inside them: a
+ * promise callback can start a new request, and curl forbids that there. Queue
+ * the event, and give it to JavaScript from the main loop. Takes ownership. */
+static void emit_later(Req *r, JSValue ev)
+{
+    JSValue *copy = g_new(JSValue, 1);
+    *copy = ev;
+    g_queue_push_tail(r->pending, copy);
+    if (!r->flush_source)
+        r->flush_source = g_idle_add(on_flush, GINT_TO_POINTER(r->id));
+}
+
 static void send_headers(Req *r)
 {
     JSValue ev, list;
@@ -100,7 +149,7 @@ static void send_headers(Req *r)
         JS_SetPropertyUint32(mr_ctx, list, i, pair);
     }
     JS_SetPropertyStr(mr_ctx, ev, "headers", list);
-    emit(r, ev);
+    emit_later(r, ev);
 }
 
 static size_t on_header(char *buf, size_t size, size_t n, void *data)
@@ -137,7 +186,7 @@ static size_t on_write(char *buf, size_t size, size_t n, void *data)
         return 0;
     ev = new_event("data");
     JS_SetPropertyStr(mr_ctx, ev, "chunk", JS_NewArrayBufferCopy(mr_ctx, (uint8_t *)buf, size * n));
-    emit(r, ev);
+    emit_later(r, ev);
     return r->aborted ? 0 : size * n;
 }
 
@@ -217,16 +266,22 @@ static void check_done(void)
         if (!r->aborted) {
             if (result == CURLE_OK) {
                 send_headers(r);
+                flush_req(r);
                 if (!r->aborted)
                     emit(r, new_event("end"));
             } else {
-                JSValue ev = new_event("error");
+                JSValue ev;
+                flush_req(r);
+                if (r->aborted)
+                    goto freed;
+                ev = new_event("error");
                 const char *text = r->error[0] ? r->error : curl_easy_strerror(result);
                 JS_SetPropertyStr(mr_ctx, ev, "message", JS_NewString(mr_ctx, text));
                 JS_SetPropertyStr(mr_ctx, ev, "code", JS_NewInt32(mr_ctx, result));
                 emit(r, ev);
             }
         }
+    freed:
         req_free(r);
     }
 }
@@ -337,6 +392,7 @@ static JSValue js_request(JSContext *ctx, JSValueConst this_val, int argc, JSVal
     r->id = next_id++;
     r->easy = curl_easy_init();
     r->cb = JS_DupValue(ctx, argv[1]);
+    r->pending = g_queue_new();
     r->names = g_ptr_array_new();
     r->values = g_ptr_array_new();
     curl_easy_setopt(r->easy, CURLOPT_URL, url); /* curl copies strings */
