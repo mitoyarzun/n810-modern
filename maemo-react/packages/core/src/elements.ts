@@ -1,4 +1,5 @@
 import type { Bridge, Handle, Platform, WidgetTarget } from './bridge.js';
+import { LIST_EXT } from './list.js';
 
 /** How an element takes children. */
 export type ChildModel = 'none' | 'text' | 'single' | 'box' | 'scrolled' | 'menu';
@@ -63,7 +64,7 @@ export const ELEMENTS: Record<string, ElementDef> = {
   'gtk-hscale': { gtype: 'GtkHScale', children: 'none' },
   'gtk-vscale': { gtype: 'GtkVScale', children: 'none' },
   'gtk-combo-box': { gtype: 'GtkComboBox', children: 'none' },
-  'gtk-tree-view': { gtype: 'GtkTreeView', children: 'none' },
+  'gtk-tree-view': { gtype: 'GtkTreeView', children: 'none', ext: LIST_EXT },
   'gtk-scrolled-window': {
     gtype: 'GtkScrolledWindow',
     children: 'scrolled',

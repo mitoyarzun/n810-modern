@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { createRenderer } from '../../core/src/renderer.js';
 import { fakeBridge } from '../../core/test/fakeBridge.js';
-import { Box, Button, Entry, Label, ScrolledWindow, Window } from '../src/index.js';
+import { Box, Button, Entry, Label, List, ScrolledWindow, Window } from '../src/index.js';
 
 function setup() {
   const fake = fakeBridge();
@@ -66,5 +66,48 @@ describe('widgets', () => {
     expect(t.props(s)['vscrollbar-policy']).toBe('always');
     expect(t.props(t.ofType('GtkLabel')[0])).toMatchObject({ label: 'hello', wrap: true });
     expect(t.props(t.ofType('HildonWindow')[0]).title).toBe('w');
+  });
+
+  test('List: a scrolled tree view, the row in onSelect and onToggle, headers from the titles', () => {
+    const t = setup();
+    const got: unknown[] = [];
+    const data = [
+      { key: 'a', name: 'Lamp', on: false },
+      { key: 'b', name: 'Fan', on: true },
+    ];
+    t.renderer.render(
+      <Window>
+        <Box vertical>
+          <List
+            data={data}
+            columns={[{ field: 'name', title: 'Name' }, { field: 'on', kind: 'toggle' }]}
+            expand
+            onSelect={(key, row) => got.push(['select', key, row])}
+            onToggle={(key, field, value, row) => got.push(['toggle', key, field, value, row])}
+          />
+        </Box>
+      </Window>,
+    );
+    const [scrolled] = t.ofType('GtkScrolledWindow');
+    const [tv] = t.ofType('GtkTreeView');
+    expect(t.childrenOf(scrolled)).toEqual([tv]);
+    expect(t.ops).toContainEqual(['childSet', t.ofType('GtkVBox')[0], scrolled, 'expand', true]);
+    expect(t.props(tv)['headers-visible']).toBe(true);
+    t.tap(tv, 1);
+    t.emit(t.ofType('GtkCellRendererToggle')[0], 'toggled', '0');
+    expect(got).toEqual([
+      ['select', 'b', data[1]],
+      ['toggle', 'a', 'on', true, data[0]],
+    ]);
+  });
+
+  test('List without titles hides the headers', () => {
+    const t = setup();
+    t.renderer.render(
+      <Window>
+        <List data={[]} columns={[{ field: 'name' }]} />
+      </Window>,
+    );
+    expect(t.props(t.ofType('GtkTreeView')[0])['headers-visible']).toBe(false);
   });
 });

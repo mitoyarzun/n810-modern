@@ -198,12 +198,19 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
     destroying.add(inst.handle);
     try {
       b.destroy(inst.handle);
-      instances.delete(inst.handle);
     } finally {
       destroying.delete(inst.handle);
+      instances.delete(inst.handle);
+      // Destroy each extra. One failure must not keep the others alive.
+      for (const h of inst.extra) {
+        try {
+          b.destroy(h);
+        } catch {
+          // GTK can destroy an extra with its widget. Ignore the error.
+        }
+      }
+      inst.extra = [];
     }
-    for (const h of inst.extra) b.destroy(h);
-    inst.extra = [];
   }
 
   function addWindow(c: Container, win: Instance) {
@@ -212,7 +219,7 @@ export function createHostConfig(b: Bridge, platform: Platform, hooks: HostHooks
     }
     c.windows.add(win);
     win.container = c;
-    shown.push(win);
+    if (!shown.includes(win)) shown.push(win);
     b.call(win.handle, 'window.registerProgram');
     if (win.props.visible !== false) b.call(win.handle, 'widget.show');
   }

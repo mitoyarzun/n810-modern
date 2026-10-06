@@ -527,4 +527,33 @@ describe('element extensions', () => {
     root.unmount();
     expect(t.windowHandle()).toBeNull();
   });
+
+  test('a destroy that throws for the widget still destroys the extras and forgets the instance', () => {
+    const t = setup();
+    const root = t.renderer.render(
+      <hildon-window>
+        <gtk-tree-view data={[]} columns={[{ field: 'a' }]} />
+      </hildon-window>,
+    );
+    const [tv] = t.ofType('GtkTreeView');
+    const extras = ['GtkListStore', 'GtkTreeViewColumn', 'GtkCellRendererText', 'GtkTreeSelection'].map((x) => t.ofType(x)[0]);
+    const destroy = t.bridge.destroy;
+    t.bridge.destroy = (h) => {
+      if (h === tv) throw new Error('already destroyed');
+      destroy(h);
+    };
+    expect(() => root.unmount()).toThrow(/already destroyed/);
+    for (const h of extras) expect(t.isDestroyed(h)).toBe(true);
+  });
+
+  test('a window that the host adds twice is listed once', () => {
+    const t = setup();
+    const host = createHostConfig(t.bridge, 'hildon', { onWindowClosed: () => {}, flushSync: () => {} });
+    const container = { windows: new Set() } as never;
+    const win = host.config.createInstance('hildon-window', {});
+    host.config.appendChildToContainer(container, win);
+    host.config.insertInContainerBefore(container, win);
+    host.config.removeChildFromContainer(container, win);
+    expect(host.windowHandle()).toBeNull();
+  });
 });

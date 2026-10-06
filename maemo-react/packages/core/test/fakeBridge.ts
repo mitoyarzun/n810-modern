@@ -9,6 +9,14 @@ interface FakeObject {
   destroyed: boolean;
   /** For a window: the menu from window.setMenu. */
   menu: Handle | null;
+  /** For a list store: the rows, each an array of cell values. */
+  rows: unknown[][];
+  /** For a list store: the column kinds. */
+  columns: string[];
+  /** For a tree view: the selected row, -1 for none. */
+  selected: number;
+  /** For a tree view: the GtkTreeSelection, made on the first treeView.selection. */
+  selection: Handle | null;
 }
 
 /** A bridge that keeps a widget tree in memory and records each operation. */
@@ -22,10 +30,20 @@ export function fakeBridge() {
     return o;
   };
 
+  /** Emit a signal as GTK would. Returns the last handler's result. */
+  function emit(h: Handle, signal: string, ...args: unknown[]) {
+    let r: unknown;
+    for (const fn of obj(h).handlers.get(signal) ?? []) r = fn(...args);
+    return r;
+  }
+
+  /** The tree views that show the store h. */
+  const viewsOf = (h: Handle) => [...objects.values()].filter((o) => !o.destroyed && o.props.model === h);
+
   const bridge: Bridge = {
     create(type) {
       const h = next++;
-      objects.set(h, { type, props: {}, handlers: new Map(), parent: null, children: [], destroyed: false, menu: null });
+      objects.set(h, { type, props: {}, handlers: new Map(), parent: null, children: [], destroyed: false, menu: null, rows: [], columns: [], selected: -1, selection: null });
       ops.push(['create', type, h]);
       return h;
     },
@@ -84,6 +102,77 @@ export function fakeBridge() {
           return undefined;
         case 'window.banner':
           return undefined;
+        case 'listStore.setColumnTypes':
+          o.columns = (args[0] as string[]).slice();
+          return undefined;
+        case 'listStore.insert': {
+          let i = args[0] as number;
+          const row = (args[1] as unknown[]).slice();
+          if (row.length !== o.columns.length) {
+            throw new Error(`fake bridge: the row has ${row.length} values, the store has ${o.columns.length} columns`);
+          }
+          if (i < 0 || i > o.rows.length) i = o.rows.length;
+          o.rows.splice(i, 0, row);
+          return undefined;
+        }
+        case 'listStore.set': {
+          const row = o.rows[args[0] as number];
+          if (!row) throw new Error(`fake bridge: no row ${args[0]}`);
+          row[args[1] as number] = args[2];
+          return undefined;
+        }
+        case 'listStore.get':
+          return o.rows[args[0] as number][args[1] as number];
+        case 'listStore.remove': {
+          const i = args[0] as number;
+          if (!o.rows[i]) throw new Error(`fake bridge: no row ${i}`);
+          o.rows.splice(i, 1);
+          // GTK unselects a selected row that goes away, and the selection emits changed.
+          for (const v of viewsOf(h)) {
+            if (v.selected === i) {
+              v.selected = -1;
+              if (v.selection !== null) emit(v.selection, 'changed');
+            } else if (v.selected > i) {
+              v.selected--;
+            }
+          }
+          return undefined;
+        }
+        case 'listStore.move': {
+          const [from, to] = args as number[];
+          const [row] = o.rows.splice(from, 1);
+          o.rows.splice(to, 0, row);
+          return undefined;
+        }
+        case 'listStore.clear':
+          o.rows = [];
+          return undefined;
+        case 'listStore.length':
+          return o.rows.length;
+        case 'treeView.appendColumn':
+          o.children.push(args[0] as Handle);
+          return o.children.length;
+        case 'treeView.selection':
+          if (o.selection === null) o.selection = bridge.create('GtkTreeSelection');
+          return o.selection;
+        case 'treeView.selectedIndex':
+          return o.selected;
+        case 'treeView.selectIndex': {
+          const i = args[0] as number;
+          const store = o.props.model as Handle | undefined;
+          const n = store === undefined ? 0 : obj(store).rows.length;
+          if (i >= n) throw new Error(`fake bridge: no row ${i}`);
+          const next = i < 0 ? -1 : i;
+          if (next !== o.selected) {
+            o.selected = next;
+            if (o.selection !== null) emit(o.selection, 'changed');
+          }
+          return undefined;
+        }
+        case 'treeView.renderer':
+        case 'column.pack':
+        case 'column.addAttribute':
+          return undefined;
         default:
           return undefined;
       }
@@ -101,12 +190,7 @@ export function fakeBridge() {
     bridge,
     ops,
     objects,
-    /** Emit a signal as GTK would. Returns the last handler's result. */
-    emit(h: Handle, signal: string, ...args: unknown[]) {
-      let r: unknown;
-      for (const fn of obj(h).handlers.get(signal) ?? []) r = fn(...args);
-      return r;
-    },
+    emit,
     /** Change a property as GTK would (for example the user types), with no op. */
     poke(h: Handle, prop: string, value: unknown) {
       obj(h).props[prop] = value;
@@ -117,5 +201,14 @@ export function fakeBridge() {
     ofType: (type: string) => [...objects].filter(([, o]) => o.type === type && !o.destroyed).map(([h]) => h),
     isDestroyed: (h: Handle) => objects.get(h)!.destroyed,
     menuOf: (h: Handle) => obj(h).menu,
+    rowsOf: (h: Handle) => obj(h).rows,
+    selectedOf: (h: Handle) => obj(h).selected,
+    /** Select a row as a tap does: the selection emits changed. */
+    tap(view: Handle, index: number) {
+      const o = obj(view);
+      if (o.selected === index) return;
+      o.selected = index;
+      if (o.selection !== null) emit(o.selection, 'changed');
+    },
   };
 }
