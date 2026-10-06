@@ -262,6 +262,17 @@ A new boxed converter is added only when a component needs it.
 | 4 | End-to-end: a `--test-socket` option lets a driver read the widget tree, click a widget by `name` and read its text. | Desktop host, emulator, tablet |
 | 5 | Benchmarks: the counter and 200-row list from the probe, recorded for each release. | Tablet |
 
+Rules for benchmarks (level 5):
+
+- Start only after the first real paint (`expose-event`).
+- Give control back to the main loop after each update. One update every
+  50 ms from a GLib timeout.
+- Measure from the event to the end of the paint (`gdk_window_process_all_updates`
+  and `gdk_flush`). Report the parts: JavaScript, GTK calls, and layout + paint.
+- The tablet changes its CPU clock (`ondemand`, 165–400 MHz). Record the
+  governor and the clock with each result. Run each benchmark twice: at the
+  default governor, and with `performance` (as root).
+
 The emulator runs use boot scripts, as both probes did. Run one QEMU at a time.
 
 ## 12. Repository layout
@@ -296,7 +307,8 @@ The first implementation plan covers M0 and M1 only.
 
 | Risk | Plan |
 | --- | --- |
-| Lists made of boxes are slow on the tablet: 580 ms for each update of 200 rows (appendix A). | Move `List` (on `GtkTreeView`) to the start of M2. In M1, measure how much of the update time is QuickJS and how much is GTK. Document a row limit for box-based lists. |
+| Lists made of boxes are slow on the tablet: 580 ms for each update of 200 rows (appendix A). | Move `List` (on `GtkTreeView`) to the start of M2. The frame benchmark shows that 80 % of the time is JavaScript, so the fix is fewer React elements, not faster GTK calls. Document a row limit for box-based lists. |
+| The CPU clock changes between 165 and 400 MHz, so the same update can take 2.5 times longer. | Record the governor with each benchmark (section 11). Design for the low clock: a simple update must paint in less than 50 ms at 165 MHz. |
 | The emulator is about 10 times faster than the tablet. | Take time measurements only on the tablet. Memory measurements from the emulator are valid. |
 | React 19 has not run on QuickJS yet. | The first M1 task renders the probe counter with React 19. If it fails, use React 18.3, which the probe proved. |
 | `typegen` needs GTK classes at runtime. | Run it under qemu-user with Xvfb, as in the LVGLJS probe. The emulator is the fallback. |
@@ -326,8 +338,26 @@ React 18.3, `react-reconciler` 0.29, QuickJS 2025-09-13, Hildon window.
 - GTK and Hildon use 4 MB of the resident memory before JavaScript starts.
 - Parsing the 108 KB bundle from source takes 900 ms on the tablet. Loading
   its bytecode takes 40 ms.
-- A counter-style update (6 ms) is well inside one 60 Hz frame. A 200-row list
-  made of boxes is too slow, which is why `List` uses `GtkTreeView`.
+- The update times above do not include the paint. The probe ran its updates
+  in one blocking loop, so the window did not paint during the benchmark.
+
+Frame benchmark on the N810: one click every 50 ms from the main loop, measured
+from the click to the end of the paint (bytecode, median):
+
+| Part | Counter, 400 MHz | Counter, 165 MHz | 200-row list |
+| --- | --- | --- | --- |
+| Total, click to painted | 12.6 ms | 31.8 ms | 635 ms |
+| JavaScript (React + bridge) | 5.8 ms | 14.5 ms | 510 ms |
+| GTK setters | 0.4 ms | 1.0 ms | 59 ms |
+| Layout + paint + XSync | 6.4 ms | 16.1 ms | 65 ms |
+
+- The tablet uses the `ondemand` governor (165, 266, 330, 400 MHz). The two
+  counter runs differ by 2.5 times in every part, which matches 400 / 165.
+- A simple screen paints in 13–32 ms after a click, which is acceptable.
+- In the 200-row list, JavaScript is 80 % of the time. React's work for each
+  element in the QuickJS interpreter is the cost, not GTK. `List` on
+  `GtkTreeView` removes this work from React, and `React.memo` helps when only
+  some rows change.
 
 ### LVGLJS (rejected)
 
