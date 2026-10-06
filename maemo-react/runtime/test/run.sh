@@ -20,7 +20,7 @@ CERT=/tmp/mr-test-cert.pem
 KEY=/tmp/mr-test-key.pem
 [ -f "$CERT" ] || openssl req -x509 -newkey rsa:2048 -nodes -keyout "$KEY" -out "$CERT" \
   -days 30 -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1 2>/dev/null
-pgrep -f 'server/server.py 8443' >/dev/null || { python3 test/server/server.py 8443 "$CERT" "$KEY" & sleep 1; }
+pgrep -f 'server/server.py 8443' >/dev/null || { python3 test/server/server.py 8443 "$CERT" "$KEY" >/tmp/mr-test-server.log 2>&1 & sleep 1; }
 export MR_CA_BUNDLE="$CERT"
 
 if [ "$TARGET" = diablo ]; then

@@ -29,6 +29,16 @@ devhost/run.sh 'runtime/test/run.sh desktop && runtime/test/run.sh diablo'
 `devhost/run.sh` runs a command in the dev container. `diablo` builds for the
 tablet and runs the tests under qemu-user with the Diablo libraries.
 
+## Controlled values
+
+`Entry` (`value`), `ToggleButton` and `CheckButton` (`active`), `ComboBox`
+(`active`), `Scale` (`value`) and `List` (`selected`) are controlled when you
+give the prop. The renderer puts the React value into GTK on each render, and
+GTK then shows it again even if the user changed the widget. The renderer
+does not run the handler for a change that it makes itself. The handler runs
+only for a change by the user. The handler can keep the old state: the next
+render puts the old value back in the widget.
+
 ## Make an application
 
 ```sh

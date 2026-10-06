@@ -43,7 +43,7 @@ export function Button({ onClick, ...rest }: ButtonProps) {
 }
 
 export type EntryProps = Omit<El<'gtk-entry'>, 'text' | 'onChanged'> & {
-  /** The text. Give it to make a controlled entry. */
+  /** The text. Give it to make a controlled entry. See "Controlled values" in the README. */
   value?: string;
   /** Called with the new text after each change. */
   onChangeText?: (text: string) => void;
@@ -69,7 +69,8 @@ export function ScrolledWindow(props: ScrolledWindowProps) {
 
 export type { ListColumn, ListRow } from '@maemo-react/types';
 
-export type ListProps<Row extends ListRow> = Pick<CommonProps, 'key' | 'ref' | 'expand' | 'fill' | 'padding' | 'packType'> & {
+export type ListProps<Row extends ListRow> = Pick<CommonProps, 'key' | 'ref' | 'expand' | 'fill' | 'padding' | 'packType'> &
+  Pick<El<'gtk-tree-view'>, 'visible' | 'sensitive' | 'name'> & {
   data: readonly Row[];
   /** Read when the list mounts. To change the fields or kinds, give the List a new key. */
   columns: readonly ListColumn[];
@@ -109,7 +110,10 @@ export type ToggleButtonProps = Omit<El<'gtk-toggle-button'>, 'onToggled'> & {
   onToggle?: (active: boolean) => void;
 };
 
-/** A button that stays pressed. The children are its label. */
+/**
+ * A button that stays pressed. The children are its label. Give active to
+ * control it. See "Controlled values" in the README.
+ */
 export function ToggleButton({ onToggle, ...rest }: ToggleButtonProps) {
   return <gtk-toggle-button {...rest} onToggled={onToggle ? (target: WidgetTarget) => onToggle(target.get('active') === true) : undefined} />;
 }
@@ -118,7 +122,7 @@ export type CheckButtonProps = Omit<El<'gtk-check-button'>, 'onToggled'> & {
   onToggle?: (active: boolean) => void;
 };
 
-/** A check box with a label. */
+/** A check box with a label. Give active to control it. See "Controlled values" in the README. */
 export function CheckButton({ onToggle, ...rest }: CheckButtonProps) {
   return <gtk-check-button {...rest} onToggled={onToggle ? (target: WidgetTarget) => onToggle(target.get('active') === true) : undefined} />;
 }
@@ -130,7 +134,8 @@ export type ScaleProps = Omit<El<'gtk-hscale'>, 'children'> & {
 
 /**
  * A slider. onChangeValue runs when the user releases it (or changes it with
- * a key), not during the drag. digits defaults to 0: whole numbers.
+ * a key), not during the drag. digits defaults to 0: whole numbers. Give
+ * value to control it. See "Controlled values" in the README.
  */
 export function Scale({ vertical = false, digits = 0, ...rest }: ScaleProps) {
   return vertical ? <gtk-vscale digits={digits} {...rest} /> : <gtk-hscale digits={digits} {...rest} />;
@@ -141,7 +146,10 @@ export type ComboBoxProps = Omit<El<'gtk-combo-box'>, 'onChanged' | 'children'> 
   onChangeActive?: (index: number, item: string | undefined) => void;
 };
 
-/** A drop-down list of text items. active is the index of the chosen item, -1 for none. */
+/**
+ * A drop-down list of text items. active is the index of the chosen item, -1
+ * for none. Give active to control it. See "Controlled values" in the README.
+ */
 export function ComboBox({ items, onChangeActive, ...rest }: ComboBoxProps) {
   return (
     <gtk-combo-box
