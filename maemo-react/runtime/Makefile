@@ -59,7 +59,15 @@ ifeq ($(TARGET),diablo)
 	./check-glibc.sh $@
 endif
 
+TYPEGEN := $(BUILD)/bin/typegen
+
+typegen: $(TYPEGEN)
+
+$(TYPEGEN): ../typegen/typegen.c $(BUILD)/obj/gtype.o src/mr.h
+	@mkdir -p $(@D)
+	$(CC) $(HOST_CFLAGS) $(LDFLAGS) -o $@ ../typegen/typegen.c $(BUILD)/obj/gtype.o $(GTK_LIBS) -ldl
+
 clean:
 	rm -rf build
 
-.PHONY: all clean
+.PHONY: all clean typegen
