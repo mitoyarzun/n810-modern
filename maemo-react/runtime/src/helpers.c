@@ -1,5 +1,6 @@
 /* call() helpers: GTK functions that are not properties or signals. */
 #include <string.h>
+#include <stdio.h>
 #include <gtk/gtk.h>
 #ifdef MR_HILDON
 #include <hildon/hildon-program.h>
@@ -120,6 +121,307 @@ static JSValue h_register_program(JSContext *ctx, GObject *o, int argc, JSValueC
     return JS_UNDEFINED;
 }
 
+/* Read argument i as an integer. */
+static int arg_int(JSContext *ctx, int argc, JSValueConst *argv, int i, const char *helper, int32_t *out)
+{
+    if (i >= argc || !JS_IsNumber(argv[i]) || JS_ToInt32(ctx, out, argv[i])) {
+        JS_ThrowTypeError(ctx, "%s: argument %d must be a number", helper, i + 1);
+        return -1;
+    }
+    return 0;
+}
+
+/* The length of the array in argument i; -1 and a TypeError if it is not an array. */
+static int arg_array_length(JSContext *ctx, int argc, JSValueConst *argv, int i, const char *helper, uint32_t *len)
+{
+    JSValue lenv;
+    if (i >= argc || !JS_IsArray(ctx, argv[i])) {
+        JS_ThrowTypeError(ctx, "%s: argument %d must be an array", helper, i + 1);
+        return -1;
+    }
+    lenv = JS_GetPropertyStr(ctx, argv[i], "length");
+    JS_ToUint32(ctx, len, lenv);
+    JS_FreeValue(ctx, lenv);
+    return 0;
+}
+
+static GtkCellRenderer *arg_renderer(JSContext *ctx, int argc, JSValueConst *argv, int i, const char *helper)
+{
+    GObject *r;
+    if (i >= argc) {
+        JS_ThrowTypeError(ctx, "%s: missing argument %d", helper, i + 1);
+        return NULL;
+    }
+    if (!(r = mr_arg_object(ctx, argv[i])))
+        return NULL;
+    if (!GTK_IS_CELL_RENDERER(r)) {
+        JS_ThrowTypeError(ctx, "%s: expected a cell renderer, got a %s", helper, G_OBJECT_TYPE_NAME(r));
+        return NULL;
+    }
+    return GTK_CELL_RENDERER(r);
+}
+
+/* The iter of row index; a RangeError when there is no such row. */
+static int row_iter(JSContext *ctx, GtkTreeModel *model, int32_t index, GtkTreeIter *iter, const char *helper)
+{
+    if (index < 0 || !gtk_tree_model_iter_nth_child(model, iter, NULL, index)) {
+        JS_ThrowRangeError(ctx, "%s: no row %d", helper, (int)index);
+        return -1;
+    }
+    return 0;
+}
+
+/* Initialise out with the type of store column col and convert v into it. */
+static int cell_value(JSContext *ctx, GtkTreeModel *model, int32_t col, JSValueConst v, GValue *out, const char *helper)
+{
+    if (col < 0 || col >= gtk_tree_model_get_n_columns(model)) {
+        JS_ThrowRangeError(ctx, "%s: no column %d", helper, (int)col);
+        return -1;
+    }
+    g_value_init(out, gtk_tree_model_get_column_type(model, col));
+    return mr_js_to_gvalue(ctx, v, out, NULL, helper);
+}
+
+static JSValue h_list_store_set_column_types(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    uint32_t n, i;
+    GType *types;
+    int bad = 0;
+    if (arg_array_length(ctx, argc, argv, 0, "listStore.setColumnTypes", &n))
+        return JS_EXCEPTION;
+    if (n == 0)
+        return JS_ThrowTypeError(ctx, "listStore.setColumnTypes: give at least one column");
+    types = g_new0(GType, n);
+    for (i = 0; i < n && !bad; i++) {
+        JSValue item = JS_GetPropertyUint32(ctx, argv[0], i);
+        const char *s = JS_IsString(item) ? JS_ToCString(ctx, item) : NULL;
+        if (s && !strcmp(s, "string"))
+            types[i] = G_TYPE_STRING;
+        else if (s && !strcmp(s, "boolean"))
+            types[i] = G_TYPE_BOOLEAN;
+        else if (s && !strcmp(s, "number"))
+            types[i] = G_TYPE_DOUBLE;
+        else {
+            JS_ThrowTypeError(ctx, "listStore.setColumnTypes: column %u is not 'string', 'boolean' or 'number'", i);
+            bad = 1;
+        }
+        if (s)
+            JS_FreeCString(ctx, s);
+        JS_FreeValue(ctx, item);
+    }
+    if (!bad)
+        gtk_list_store_set_column_types(GTK_LIST_STORE(o), n, types);
+    g_free(types);
+    return bad ? JS_EXCEPTION : JS_UNDEFINED;
+}
+
+static JSValue h_list_store_insert(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    GtkTreeModel *model = GTK_TREE_MODEL(o);
+    gint n = gtk_tree_model_get_n_columns(model), i;
+    int32_t index;
+    uint32_t len;
+    gint *columns;
+    GValue *values;
+    GtkTreeIter iter;
+    int bad = 0;
+    if (arg_int(ctx, argc, argv, 0, "listStore.insert", &index))
+        return JS_EXCEPTION;
+    if (arg_array_length(ctx, argc, argv, 1, "listStore.insert", &len))
+        return JS_EXCEPTION;
+    if ((gint)len != n)
+        return JS_ThrowTypeError(ctx, "listStore.insert: the row has %u values, the store has %d columns", len, n);
+    columns = g_new(gint, n);
+    values = g_new0(GValue, n);
+    for (i = 0; i < n && !bad; i++) {
+        JSValue item = JS_GetPropertyUint32(ctx, argv[1], i);
+        columns[i] = i;
+        bad = cell_value(ctx, model, i, item, &values[i], "listStore.insert") < 0;
+        JS_FreeValue(ctx, item);
+    }
+    if (!bad) /* one row-inserted signal for the whole row */
+        gtk_list_store_insert_with_valuesv(GTK_LIST_STORE(o), &iter, index < 0 ? G_MAXINT : index, columns, values, n);
+    for (i = 0; i < n; i++)
+        if (G_IS_VALUE(&values[i]))
+            g_value_unset(&values[i]);
+    g_free(values);
+    g_free(columns);
+    return bad ? JS_EXCEPTION : JS_UNDEFINED;
+}
+
+static JSValue h_list_store_set(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    GtkTreeModel *model = GTK_TREE_MODEL(o);
+    int32_t index, col;
+    GtkTreeIter iter;
+    GValue v = { 0 };
+    if (arg_int(ctx, argc, argv, 0, "listStore.set", &index) || arg_int(ctx, argc, argv, 1, "listStore.set", &col))
+        return JS_EXCEPTION;
+    if (argc < 3)
+        return JS_ThrowTypeError(ctx, "listStore.set: give the value");
+    if (row_iter(ctx, model, index, &iter, "listStore.set"))
+        return JS_EXCEPTION;
+    if (cell_value(ctx, model, col, argv[2], &v, "listStore.set") < 0) {
+        if (G_IS_VALUE(&v))
+            g_value_unset(&v);
+        return JS_EXCEPTION;
+    }
+    gtk_list_store_set_value(GTK_LIST_STORE(o), &iter, col, &v);
+    g_value_unset(&v);
+    return JS_UNDEFINED;
+}
+
+static JSValue h_list_store_get(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    GtkTreeModel *model = GTK_TREE_MODEL(o);
+    int32_t index, col;
+    GtkTreeIter iter;
+    GValue v = { 0 };
+    JSValue r;
+    if (arg_int(ctx, argc, argv, 0, "listStore.get", &index) || arg_int(ctx, argc, argv, 1, "listStore.get", &col))
+        return JS_EXCEPTION;
+    if (row_iter(ctx, model, index, &iter, "listStore.get"))
+        return JS_EXCEPTION;
+    if (col < 0 || col >= gtk_tree_model_get_n_columns(model))
+        return JS_ThrowRangeError(ctx, "listStore.get: no column %d", (int)col);
+    gtk_tree_model_get_value(model, &iter, col, &v);
+    r = mr_gvalue_to_js(ctx, &v, 1);
+    g_value_unset(&v);
+    return r;
+}
+
+static JSValue h_list_store_remove(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    int32_t index;
+    GtkTreeIter iter;
+    if (arg_int(ctx, argc, argv, 0, "listStore.remove", &index))
+        return JS_EXCEPTION;
+    if (row_iter(ctx, GTK_TREE_MODEL(o), index, &iter, "listStore.remove"))
+        return JS_EXCEPTION;
+    gtk_list_store_remove(GTK_LIST_STORE(o), &iter);
+    return JS_UNDEFINED;
+}
+
+static JSValue h_list_store_move(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    GtkTreeModel *model = GTK_TREE_MODEL(o);
+    int32_t from, to;
+    GtkTreeIter a, b;
+    if (arg_int(ctx, argc, argv, 0, "listStore.move", &from) || arg_int(ctx, argc, argv, 1, "listStore.move", &to))
+        return JS_EXCEPTION;
+    if (row_iter(ctx, model, from, &a, "listStore.move") || row_iter(ctx, model, to, &b, "listStore.move"))
+        return JS_EXCEPTION;
+    /* After the move, the row from 'from' is at index 'to'. */
+    if (from > to)
+        gtk_list_store_move_before(GTK_LIST_STORE(o), &a, &b);
+    else if (from < to)
+        gtk_list_store_move_after(GTK_LIST_STORE(o), &a, &b);
+    return JS_UNDEFINED;
+}
+
+static JSValue h_list_store_clear(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    gtk_list_store_clear(GTK_LIST_STORE(o));
+    return JS_UNDEFINED;
+}
+
+static JSValue h_list_store_length(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    return JS_NewInt32(ctx, gtk_tree_model_iter_n_children(GTK_TREE_MODEL(o), NULL));
+}
+
+static JSValue h_tree_view_append_column(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    GObject *col;
+    if (argc < 1 || !(col = mr_arg_object(ctx, argv[0])))
+        return JS_EXCEPTION;
+    if (!GTK_IS_TREE_VIEW_COLUMN(col))
+        return JS_ThrowTypeError(ctx, "treeView.appendColumn: expected a GtkTreeViewColumn, got a %s", G_OBJECT_TYPE_NAME(col));
+    return JS_NewInt32(ctx, gtk_tree_view_append_column(GTK_TREE_VIEW(o), GTK_TREE_VIEW_COLUMN(col)));
+}
+
+static JSValue h_tree_view_selection(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    return JS_NewInt32(ctx, mr_handle_for(G_OBJECT(gtk_tree_view_get_selection(GTK_TREE_VIEW(o)))));
+}
+
+static JSValue h_tree_view_selected_index(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    GtkTreeModel *model;
+    GtkTreeIter iter;
+    GtkTreePath *path;
+    gint i;
+    if (!gtk_tree_selection_get_selected(gtk_tree_view_get_selection(GTK_TREE_VIEW(o)), &model, &iter))
+        return JS_NewInt32(ctx, -1);
+    path = gtk_tree_model_get_path(model, &iter);
+    i = gtk_tree_path_get_indices(path)[0];
+    gtk_tree_path_free(path);
+    return JS_NewInt32(ctx, i);
+}
+
+static JSValue h_tree_view_select_index(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(o));
+    GtkTreeModel *model = gtk_tree_view_get_model(GTK_TREE_VIEW(o));
+    GtkTreeIter iter;
+    int32_t index;
+    if (arg_int(ctx, argc, argv, 0, "treeView.selectIndex", &index))
+        return JS_EXCEPTION;
+    if (index < 0 || !model) {
+        gtk_tree_selection_unselect_all(sel);
+        return JS_UNDEFINED;
+    }
+    if (row_iter(ctx, model, index, &iter, "treeView.selectIndex"))
+        return JS_EXCEPTION;
+    gtk_tree_selection_select_iter(sel, &iter);
+    return JS_UNDEFINED;
+}
+
+static JSValue h_tree_view_renderer(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    int32_t index;
+    GtkTreeViewColumn *col;
+    GList *cells;
+    int32_t h;
+    if (arg_int(ctx, argc, argv, 0, "treeView.renderer", &index))
+        return JS_EXCEPTION;
+    col = index < 0 ? NULL : gtk_tree_view_get_column(GTK_TREE_VIEW(o), index);
+    if (!col)
+        return JS_ThrowRangeError(ctx, "treeView.renderer: no column %d", (int)index);
+    cells = gtk_tree_view_column_get_cell_renderers(col);
+    if (!cells)
+        return JS_ThrowRangeError(ctx, "treeView.renderer: column %d has no renderer", (int)index);
+    h = mr_handle_for(G_OBJECT(cells->data));
+    g_list_free(cells);
+    return JS_NewInt32(ctx, h);
+}
+
+static JSValue h_column_pack(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    GtkCellRenderer *r = arg_renderer(ctx, argc, argv, 0, "column.pack");
+    if (!r)
+        return JS_EXCEPTION;
+    gtk_tree_view_column_pack_start(GTK_TREE_VIEW_COLUMN(o), r, TRUE);
+    return JS_UNDEFINED;
+}
+
+static JSValue h_column_add_attribute(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
+{
+    GtkCellRenderer *r = arg_renderer(ctx, argc, argv, 0, "column.addAttribute");
+    const char *attr;
+    int32_t col;
+    if (!r)
+        return JS_EXCEPTION;
+    if (argc < 2 || !JS_IsString(argv[1]))
+        return JS_ThrowTypeError(ctx, "column.addAttribute: argument 2 must be the property name");
+    if (arg_int(ctx, argc, argv, 2, "column.addAttribute", &col))
+        return JS_EXCEPTION;
+    attr = JS_ToCString(ctx, argv[1]);
+    gtk_tree_view_column_add_attribute(GTK_TREE_VIEW_COLUMN(o), r, attr, col);
+    JS_FreeCString(ctx, attr);
+    return JS_UNDEFINED;
+}
+
 static JSValue h_object_emit(JSContext *ctx, GObject *o, int argc, JSValueConst *argv)
 {
     const char *name;
@@ -187,6 +489,21 @@ static const struct {
     { "widget.hide", gtk_widget_get_type, h_hide, FALSE },
     { "button.clicked", gtk_button_get_type, h_button_clicked, TRUE },
     { "window.registerProgram", gtk_window_get_type, h_register_program, FALSE },
+    { "listStore.setColumnTypes", gtk_list_store_get_type, h_list_store_set_column_types, FALSE },
+    { "listStore.insert", gtk_list_store_get_type, h_list_store_insert, FALSE },
+    { "listStore.set", gtk_list_store_get_type, h_list_store_set, FALSE },
+    { "listStore.get", gtk_list_store_get_type, h_list_store_get, FALSE },
+    { "listStore.remove", gtk_list_store_get_type, h_list_store_remove, TRUE },
+    { "listStore.move", gtk_list_store_get_type, h_list_store_move, FALSE },
+    { "listStore.clear", gtk_list_store_get_type, h_list_store_clear, TRUE },
+    { "listStore.length", gtk_list_store_get_type, h_list_store_length, FALSE },
+    { "treeView.appendColumn", gtk_tree_view_get_type, h_tree_view_append_column, FALSE },
+    { "treeView.selection", gtk_tree_view_get_type, h_tree_view_selection, FALSE },
+    { "treeView.selectedIndex", gtk_tree_view_get_type, h_tree_view_selected_index, FALSE },
+    { "treeView.selectIndex", gtk_tree_view_get_type, h_tree_view_select_index, TRUE },
+    { "treeView.renderer", gtk_tree_view_get_type, h_tree_view_renderer, FALSE },
+    { "column.pack", gtk_tree_view_column_get_type, h_column_pack, FALSE },
+    { "column.addAttribute", gtk_tree_view_column_get_type, h_column_add_attribute, FALSE },
     { "object.emit", object_type, h_object_emit, TRUE },
 };
 
