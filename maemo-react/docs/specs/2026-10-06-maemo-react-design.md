@@ -285,7 +285,7 @@ maemo-react/
   packages/    core, widgets, types, cli  (later: native-compat)
   typegen/     widget type generator
   devhost/     Dockerfile and Hildon shim
-  examples/    hello, bench  (later: podcasts)
+  examples/    hello, bench  (later: ha-remote)
   docs/        specs, plans, guides
 ```
 
@@ -295,10 +295,10 @@ maemo-react/
 | --- | --- | --- |
 | M0 | Skeleton: layout, Makefile on `tools/env.sh`, vendored QuickJS, desktop dev host container, qemu-user test runner. | A C host runs `console.log` from JavaScript on the desktop host, under qemu-user and in the emulator. |
 | M1 | First vertical slice: runtime, the full bridge, React 19 renderer, the six M1 components, `fetch`, `URL`, `TextEncoder`, first `typegen` output, CLI `create`, `build`, `package`, `deploy`, test levels 1 and 2. | A `hello` application, installed as a `.deb` by the CLI, fetches JSON over HTTPS and shows it in the emulator and on the tablet. Benchmark numbers are recorded. |
-| M2 | Components: `List` first, then the other M2 widgets, the Hildon components, the `style` subset, the error screen, `dev`, the test socket. | A demo application uses every component. End-to-end tests pass on all three targets. |
-| M3 | Platform modules: `WebSocket`, `maemo:net`, `maemo:fs`, `maemo:system`, `maemo:notify`, `localStorage`, `crypto`, the conformance test. | Each module has tests on the tablet and complete `.d.ts` files. |
-| M4 | Device modules: `maemo:gps`, `maemo:dbus`, `maemo:audio`. | A GPS position, a D-Bus call and MP3 playback work on the tablet. |
-| M5 | Showcase: a podcast player (own spec). | Subscribe to a feed, download an episode to `MyDocs`, play it, and resume at the saved position, on the tablet. |
+| M2 | Components: `List` first, then the other M2 widgets, the Hildon components, the `style` subset, the error screen, `dev`, the test socket. | A demo application uses every component. `useSyncExternalStore` works. End-to-end tests pass on all three targets. |
+| M3 | Showcase: `WebSocket`, `localStorage`, and HA Remote, a Home Assistant client (spec `2026-10-06-ha-remote-design.md`). | HA Remote passes its acceptance test on the tablet, on the LAN and through a remote URL. |
+| M4 | The other platform modules: `maemo:net`, `maemo:fs`, `maemo:system`, `maemo:notify`, `crypto`, the conformance test. | Each module has tests on the tablet and complete `.d.ts` files. |
+| M5 | Device modules: `maemo:gps`, `maemo:dbus`. `maemo:audio` waits until an application needs it. | A GPS position and a D-Bus call work on the tablet. |
 | M6 | Later: `native-compat`, own repository, docs site, Fremantle. | Planned at that time. |
 
 The first implementation plan covers M0 and M1 only.
