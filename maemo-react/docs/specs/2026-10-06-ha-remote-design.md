@@ -1,6 +1,7 @@
 # HA Remote: a Home Assistant client for the N810
 
-Status: draft, 2026-10-06. This spec replaces the podcast player as the
+Status: draft, 2026-10-06; revised 2026-10-07 (sign-in with a long-lived
+access token). This spec replaces the podcast player as the
 maemo-react showcase. The parent spec is
 `2026-10-06-maemo-react-design.md`. Section 13 of the parent spec gives the
 new milestone order.
@@ -21,7 +22,10 @@ The application also proves the library. It uses `List`, the M2 widgets,
 - Version 1 controls lights, switches, climate devices and covers.
 - The tablet connects on the home LAN and from outside, through Nabu Casa or
   a public HTTPS URL.
-- The user signs in with a username and a password.
+- 2026-10-07: "let's use a token for now, I don't want to do hacky
+  workarounds". The user signs in with a Home Assistant long-lived access
+  token. The first draft had a username and a password; that design is
+  removed.
 - The main screen shows a Favorites page first, then one page for each Home
   Assistant area.
 - "Do your best and we'll adjust later." The details in this spec are
@@ -48,12 +52,17 @@ The Hildon window is 800 x 480. The application has three screens.
 
 ### Sign-in
 
-- Fields: server URL, username, password. A "Sign in" button.
-- When the server asks for a second factor, the screen shows one field for
-  the code.
+- Fields: server URL and token. A "Sign in" button.
+- The token field hides the text. A "Show" toggle button shows it.
+- A token has approximately 180 characters, and the N810 keyboard is slow.
+  The token field accepts paste, so the user can copy the token in the
+  browser of the tablet. The screen has no other entry aids.
+- A short text tells the user where to make the token: the Home Assistant
+  profile, "Security" tab, "Long-lived access tokens".
 - Errors appear under the button in plain words: "The server did not answer",
-  "The certificate is not valid", "The username or password is not correct".
-- A URL that starts with `http://` shows the warning "The password goes over
+  "The certificate is not valid", "Home Assistant did not accept the token.
+  Make a new token in your profile."
+- A URL that starts with `http://` shows the warning "The token goes over
   the network without encryption". The user can continue.
 
 ### Main
@@ -85,14 +94,15 @@ The Hildon window is 800 x 480. The application has three screens.
 ### About
 
 The version of the application, of maemo-react and of the Home Assistant
-server.
+server. A note: "Sign out" deletes the token from the tablet only. To stop
+the token, the user deletes it in the Home Assistant profile.
 
 ## 3. Architecture
 
 ```
 src/
   ha/          no React and no GTK: unit tests run under Node
-    auth.ts        login flow, token refresh
+    auth.ts        server URL, token check, token in storage
     connection.ts  WebSocket, auth message, message ids, reconnect
     model.ts       registries + states -> pages and rows (pure functions)
     actions.ts     entity + user action -> service call (pure function)
@@ -112,22 +122,25 @@ src/
 
 ## 4. Home Assistant interface
 
-### Sign-in and tokens
+### Sign-in and the token
 
-1. `POST /auth/login_flow` with `client_id`, `handler: ["homeassistant", null]`
-   and `redirect_uri`.
-2. `POST /auth/login_flow/<flow_id>` with the username and the password. If
-   the result has `step_id: "mfa"`, send the code to the same flow.
-3. `POST /auth/token` (form-encoded) with `grant_type=authorization_code`.
-   The result has an access token (valid for 30 minutes) and a refresh token.
-4. Before each connection, if the access token expires in less than 60 s, get
-   a new one with `grant_type=refresh_token`.
-5. If the refresh fails with `invalid_grant`, delete the tokens and show the
-   sign-in screen.
-
-`client_id` is `https://mitoyarzun.github.io/n810-modern/ha-remote/`, and
-`redirect_uri` is the same URL. Home Assistant accepts a redirect URI on the
-same host as the client ID. Task 1 of the plan checks this on a real server.
+1. The user makes a long-lived access token in the Home Assistant profile
+   ("Security" tab, "Long-lived access tokens"). The token is valid for 10
+   years.
+2. The application removes the spaces and the line breaks at the start and
+   at the end of the token. It keeps only the scheme, the host and the port
+   of the server URL.
+3. At sign-in, the application sends `GET /api/` with
+   `Authorization: Bearer <token>`. When the answer is 200, the application
+   keeps the URL and the token and opens the live connection.
+4. The WebSocket auth message sends the token as `access_token`. A REST call
+   sends the token as `Authorization: Bearer <token>`.
+5. There is no token refresh. When Home Assistant answers `auth_invalid` or
+   HTTP 401, the application deletes the token and shows the sign-in screen
+   with the server URL kept and the message "Home Assistant did not accept
+   the token. Make a new token in your profile." It does not reconnect.
+6. "Sign out" deletes the token from the storage only. The application
+   cannot revoke a long-lived token; the user deletes it in the profile.
 
 ### Live connection
 
@@ -172,7 +185,7 @@ drag.
 | Key | Contents |
 | --- | --- |
 | `ha.server` | the server URL |
-| `ha.tokens` | the refresh token, the access token and its expiry time |
+| `ha.token` | the long-lived access token |
 | `ha.favorites` | an array of entity IDs, in the order the user added them |
 | `ha.snapshot` | areas, rows and states from the last connection |
 
@@ -180,8 +193,7 @@ At start, the application shows the snapshot at once with the label
 "Offline - showing the last known state", then it connects. The toggles are
 not available until the connection is live.
 
-The `localStorage` file must have mode 0600, because it holds the refresh
-token.
+The `localStorage` file must have mode 0600, because it holds the token.
 
 ## 6. What the library must give
 
@@ -200,8 +212,7 @@ token.
 | --- | --- |
 | No network, DNS failure | Status "Offline - showing the last known state"; reconnect with the back-off |
 | TLS certificate not valid | Sign-in error "The certificate is not valid". There is no option to skip the check. |
-| Username or password not correct | Sign-in error, the fields keep their text |
-| Refresh token revoked | The sign-in screen, with the server URL filled in |
+| Home Assistant does not accept the token (HTTP 401 at sign-in, or `auth_invalid` later) | The sign-in screen, with the server URL filled in and "Home Assistant did not accept the token. Make a new token in your profile." The application deletes the token. |
 | `call_service` returns an error | A banner with the Home Assistant message |
 | An entity is removed on the server | The row goes away; the favorite stays in storage and shows nothing |
 
@@ -217,22 +228,23 @@ token.
 ## 9. Tests
 
 - Unit tests (Vitest, on the development computer): `auth.ts` against a fake
-  `fetch`; `connection.ts` against a fake `WebSocket`; `model.ts` and
-  `actions.ts` with recorded Home Assistant messages.
-- A fake Home Assistant server in Python (`runtime/test/server/`): the login
-  flow, the WebSocket auth, the registries and `subscribe_entities`, and a
-  `call_service` that changes the state. The emulator end-to-end test signs
-  in, toggles a light and checks the row.
+  `fetch` and a fake storage; `connection.ts` against a fake `WebSocket`;
+  `model.ts` and `actions.ts` with recorded Home Assistant messages.
+- A fake Home Assistant server in Python (`runtime/test/server/`): `GET /api/`
+  and the WebSocket auth with one configured token, the registries and
+  `subscribe_entities`, and a `call_service` that changes the state. The
+  emulator end-to-end test signs in with that token, toggles a light and
+  checks the row.
 - Acceptance on the tablet, against the user's server, on the LAN and through
-  the remote URL: sign in, toggle a light, change the brightness, set a
-  thermostat, open a cover, add a favorite, close and open the application
-  (the snapshot shows first).
+  the remote URL: sign in with a token, toggle a light, change the
+  brightness, set a thermostat, open a cover, add a favorite, close and open
+  the application (the snapshot shows first), sign out, and sign in with a
+  wrong token (the message shows).
 
 ## 10. Risks
 
 | Risk | Plan |
 | --- | --- |
-| Home Assistant refuses the `client_id` | Task 1 checks it. Fallback: a long-lived token pasted in the sign-in screen. |
 | The registries of a large installation are big (MBs of JSON) | Drop unused fields while the JSON is parsed into the model; measure on the tablet with the fake server and 2,000 entities. |
 | A JSON parse of a large message blocks the UI | Measure first. If it is more than 200 ms, show "Loading..." before the parse. |
 | Nabu Casa needs features that curl does not give | Test the remote URL early in M3. |

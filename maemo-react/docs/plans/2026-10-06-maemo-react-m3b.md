@@ -2,13 +2,15 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build HA Remote, the Home Assistant client of the HA spec, as `examples/ha-remote`: sign-in with username, password and a second factor; a main screen with pages, entities and a detail panel; live state over `WebSocket`; a snapshot in `localStorage`; reconnect with back-off; and the acceptance test on the tablet, on the LAN and through the remote URL.
+**Goal:** Build HA Remote, the Home Assistant client of the HA spec, as `examples/ha-remote`: sign-in with the server URL and a Home Assistant long-lived access token; a main screen with pages, entities and a detail panel; live state over `WebSocket`; a snapshot in `localStorage`; reconnect with back-off; and the acceptance test on the tablet, on the LAN and through the remote URL.
 
-**Architecture:** `src/ha/` has no React and no GTK: `auth.ts` (the login flow and the tokens), `connection.ts` (the socket, the auth message, the message ids, the pings, the back-off), `model.ts` (registries and states to rows and pages, pure functions), `actions.ts` (entity and user action to a service call, pure functions) and `store.ts` (one state object, listeners, one notification per Home Assistant message). `src/ui/` has the React components over `@maemo-react/widgets`; they read the store with `useSyncExternalStore`. The `List` rows keep their identity when the entity did not change (the M2a lesson: one store update for each changed cell), and the store rebuilds only the pages whose rows changed. A fake Home Assistant in Python serves the unit of the end-to-end checks. The application ships as a `.deb` through the CLI.
+**Architecture:** `src/ha/` has no React and no GTK: `auth.ts` (the server URL, the token check, the token in the storage), `connection.ts` (the socket, the auth message, the message ids, the pings, the back-off), `model.ts` (registries and states to rows and pages, pure functions), `actions.ts` (entity and user action to a service call, pure functions) and `store.ts` (one state object, listeners, one notification per Home Assistant message). `src/ui/` has the React components over `@maemo-react/widgets`; they read the store with `useSyncExternalStore`. The `List` rows keep their identity when the entity did not change (the M2a lesson: one store update for each changed cell), and the store rebuilds only the pages whose rows changed. A fake Home Assistant in Python serves the unit of the end-to-end checks. The application ships as a `.deb` through the CLI.
 
 **Tech Stack:** TypeScript 5.9.3, React 19.3.0, `@maemo-react/core`, `@maemo-react/widgets`, the runtime 0.3.0 (`WebSocket`, `localStorage`, `maemo:app`, `maemo:storage` from the M3a plan), Vitest 5.0.3, Python 3.12 (stdlib only) for the fake server, the Diablo emulator, a Nokia N810, the user's Home Assistant server.
 
 **Spec:** `maemo-react/docs/specs/2026-10-06-ha-remote-design.md` (all of it) and `maemo-react/docs/specs/2026-10-06-maemo-react-design.md` (sections 7, 11, 13 and 14). Read both before you start. The M3a plan, `docs/plans/2026-10-06-maemo-react-m3a.md`, must be complete first: this plan uses the runtime 0.3.0.
+
+**Revision, 2026-10-07:** the user decided: "let's use a token for now, I don't want to do hacky workarounds". HA Remote signs in with a long-lived access token only. This revision removes the login flow, the second factor, the `client_id`, `/auth/token`, the token refresh and the revoke. Task 1 now checks the token and the TLS chain. The old Task 10 (the long-lived token as a fallback) is removed, because the token is now the main path. The plan has nine tasks; the other task numbers do not change.
 
 Run the commands in `maemo-react/` unless the command says otherwise. The `git` paths start at the repository root (`n810-modern/`).
 
@@ -19,8 +21,9 @@ Run the commands in `maemo-react/` unless the command says otherwise. The `git` 
 - `src/ha/` uses only `fetch`, `WebSocket`, `localStorage`, timers and `Date.now` (HA spec section 3). The unit tests give it fakes. No React, no GTK, no `maemo:*` import in `src/ha/`.
 - The state of a row changes only when Home Assistant sends the new state. The application never guesses the result of a service call (HA spec section 3).
 - A `Scale` sends its value when the user releases the slider (HA spec section 4; the M2a `RANGE_EXT` does this).
-- The `localStorage` file holds the refresh token, so it has mode 0600 (M3a). Never write a token, a password or a server address to the repository, to a plan, to a log that is committed, or to a file outside `localStorage`. The manual steps take them from the user at that time.
-- `client_id` and `redirect_uri` are `https://mitoyarzun.github.io/n810-modern/ha-remote/` (HA spec section 4). Task 1 checks them on the real server before any other task.
+- The `localStorage` file holds the long-lived access token (`ha.token`), so it has mode 0600 (M3a). Never write the user's token or server address to the repository, to a plan, to a log that is committed, or to a file outside `localStorage`. The manual steps take them from the user at that time; a token goes into a shell only through `read -s`. The token `test-token` of the fake server is a test value, and the checks can put it on the command line.
+- HA Remote signs in with a long-lived access token (HA spec section 4). The WebSocket auth message sends it as `access_token`; a REST call sends it as `Authorization: Bearer`. There is no login flow, no `/auth/token`, no token refresh and no revoke. `auth_invalid` and HTTP 401 delete the token and show the sign-in screen with the server URL and `TOKEN_REJECTED`; the application does not reconnect then. Task 1 checks the token and the TLS chain on the real server before any other task.
+- The sign-in screen has a server URL field, a token field that hides the text, and a "Show" toggle button. The token field takes a paste. Do not add other entry aids (the user's decision).
 - One entity change must not re-render more than needed: rows keep their identity when nothing in them changed, the store notifies once per Home Assistant message, and only the pages that hold a changed row get a new array.
 - Never pipe `runtime/test/run.sh` into `grep`, `tail` or `head`: its background Xvfb and servers keep the pipe open. Redirect to a file, then read the file.
 - Never run plain `npm install` in `maemo-react` (npm bug #4828 drops the `@rolldown/binding-*` entries from `package-lock.json`). Task 3 adds the workspace entries to the lock by hand, as commit `db36392` did, and checks `git diff package-lock.json` shows no deletion.
@@ -30,13 +33,14 @@ Run the commands in `maemo-react/` unless the command says otherwise. The `git` 
 
 ## Review Focus
 
-These five conditions are implied by the spec but no task's main tests exercise them. Each one has a test in the task that owns the code:
+These six conditions are implied by the spec but no task's main tests exercise them. Each one has a test in the task that owns the code:
 
-1. **A server URL typed without a scheme, or with a trailing slash** (`homeassistant.local:8123`, `http://ha/`). Expected: the application adds `http://`, removes the slash, and builds `ws://ha/api/websocket`; no double slash. Test: Task 4, `auth.test.ts` "normalizeServer".
+1. **A server URL typed without a scheme, with a trailing slash, or with a path** (`homeassistant.local:8123`, `http://ha/`, a dashboard URL `https://x.ui.nabu.casa/lovelace/0` copied from the browser). Expected: the application adds `http://`, keeps only the scheme, the host and the port, and builds `ws://ha/api/websocket`; no double slash, no path. Test: Task 4, `auth.test.ts` "normalizeServer", and Task 6, `store.test.ts` "a pasted token loses its spaces and line breaks, and a URL with a path keeps only the origin".
 2. **An entity in the registry that has no state yet, or a state whose entity is not in the registry.** Expected: the first does not appear; the second appears on the "Other" page with its `friendly_name`. Test: Task 3, `model.test.ts` "a state without a registry entry goes to Other; a registry entry without a state is not shown".
 3. **A `subscribe_entities` change for an entity that the application dropped (a sensor).** Expected: ignored, no new row, no exception. Test: Task 3, `model.test.ts` "a change of an unknown or dropped entity is ignored".
-4. **The access token expires while the socket is open** (the server answers `auth_invalid` on the next connect, or the refresh fails). Expected: one refresh, then a new connection; after `invalid_grant`, the sign-in screen with the server URL filled in. Test: Task 6, `store.test.ts` "an expired token is refreshed before the connect, and invalid_grant signs out".
+4. **The user deletes the token in the Home Assistant profile while the application keeps it** (the server answers `auth_invalid` on the next connect). Expected: the token goes from the storage, the sign-in screen shows the server URL and "Home Assistant did not accept the token. Make a new token in your profile.", the favorites stay, and no reconnect follows. Test: Task 6, `store.test.ts` "auth_invalid deletes the token and shows the sign-in screen with the server URL; no reconnect", and Task 5, `connection.test.ts` "auth_invalid reports and stops the reconnects".
 5. **A favorite whose entity was removed on the server.** Expected: the Favorites page shows nothing for it, the id stays in storage, and no exception (HA spec section 7). Test: Task 6, `store.test.ts` "a removed favorite stays in storage and shows nothing".
+6. **A pasted token with spaces or a line break at the start or at the end** (a copy in the browser often adds them). Expected: the application removes them before the check and before the storage; a space or a line break inside the token gives "The token has a space or a line break in it" without a request. Test: Task 4, `auth.test.ts` "normalizeToken", and Task 6, `store.test.ts` "a pasted token loses its spaces and line breaks, and a URL with a path keeps only the origin".
 
 ## Defaults in this plan
 
@@ -53,7 +57,10 @@ The HA spec says "do your best and we'll adjust later". These choices are not in
 | Toggles are shown only while the connection is live | `store.ts`, `rowsLive` | spec section 5: "the toggles are not available until the connection is live" |
 | The brightness `Scale` appears when `supported_color_modes` has a mode other than `onoff` | `ui/Detail.tsx`, `hasBrightness` | that is the Home Assistant rule for a dimmable light |
 | The default server URL is `http://homeassistant.local:8123` | `ui/SignIn.tsx` | the Home Assistant default |
-| After `auth_invalid` twice in a row, the application signs out | `store.ts` | a loop of refresh and auth would drain the battery |
+| The server URL keeps only the scheme, the host and the port | `auth.ts`, `normalizeServer` | Home Assistant does not run under a path; a URL copied from the browser has the path of a dashboard |
+| A token with a space or a line break inside is refused before a request | `auth.ts`, `normalizeToken` | a token has no white space; a request would only give 401 |
+| The note that "Sign out" does not revoke the token is in the About screen | `ui/About.tsx` | the spec allows the About screen or a confirmation; the About screen needs no dialog |
+| The fake server accepts one token, `test-token` (`--token` changes it) | `runtime/test/server/ha.py` | one value for the unit of the end-to-end checks |
 | The desktop run uses `MR_APP_ID=ha-remote` | Task 7 | the host derives the id from the install path only on the tablet |
 | The fake server has 6 entities in 2 areas, plus `--entities N` generated lights | `runtime/test/server/ha.py` | small for the end-to-end check; 2,000 for the size risk |
 
@@ -72,7 +79,7 @@ maemo-react/
   examples/ha-remote/app.json, package.json, tsconfig.json
   examples/ha-remote/src/ha/types.ts       the shared types
   examples/ha-remote/src/ha/model.ts       registries + states -> entities, rows, pages
-  examples/ha-remote/src/ha/auth.ts        login flow, tokens, refresh, revoke
+  examples/ha-remote/src/ha/auth.ts        server URL, token check, token in storage
   examples/ha-remote/src/ha/connection.ts  WebSocket, auth, ids, ping, back-off
   examples/ha-remote/src/ha/actions.ts     entity + user action -> service call
   examples/ha-remote/src/ha/store.ts       the state of the application
@@ -88,69 +95,52 @@ maemo-react/
 
 ---
 
-### Task 1: The client_id check against the real Home Assistant
+### Task 1: The token check and the TLS check against the real Home Assistant
 
 **Files:**
 - None in the repository. This task runs commands from the development computer and records a yes or no.
 
 **Interfaces:**
-- Consumes: the user's Home Assistant server, through its URL, a username and a password that the user gives at that time.
-- Produces: the decision for the sign-in design. "Accepted" keeps the login flow of the HA spec (Tasks 4 and 7). "Refused" adds Task 11 (a long-lived token field) to the work.
+- Consumes: the user's Home Assistant server, through its LAN URL and its remote URL; a long-lived access token that the user makes for HA Remote and types at a prompt.
+- Produces: three results: the token works on the LAN URL; the token works on the remote URL; the curl of the tablet build trusts the certificate chain of the remote URL. A "no" stops the plan until your human partner decides what to do.
 
-This is a manual task. Do it before the code tasks: the result changes the sign-in screen. Never put the URL, the username, the password or a token into a file, a commit, a plan or a log that is committed. Type them into the shell, and let the shell history of the container go away with the container.
+This is a manual task. Do it before the code tasks. Never put the URL or the token into a file, a commit, a plan or a log that is committed. The token goes into the shell only through `read -s`, so it is not in the shell history and not on the screen. If your shell cannot take input at a prompt, ask your human partner to run the lines in their own terminal and to tell you the output.
 
-- [ ] **Step 1: Get the server address and the credentials**
+- [ ] **Step 1: Get the server addresses and the token**
 
-Ask your human partner for the LAN URL of the server (for example `http://192.168.0.20:8123`) and for the remote URL (`https://<id>.ui.nabu.casa` or the public HTTPS name), and tell them that the next step asks for a username and a password at the prompt. Run the check twice: once with each URL.
+Ask your human partner for the LAN URL of the server (for example `http://192.168.0.20:8123`) and for the remote URL (`https://<id>.ui.nabu.casa` or the public HTTPS name). Ask them to make a long-lived access token: in Home Assistant, open the profile (the user name at the bottom of the sidebar), select the "Security" tab, go to "Long-lived access tokens", select "Create token", and type the name `HA Remote`. Home Assistant shows the token one time only, so they must copy it at once. They can use the same token on the tablet in Task 9.
 
-- [ ] **Step 2: Run the login flow with curl**
+- [ ] **Step 2: Check the token on the LAN URL**
 
-Run in a shell on the development computer (not in a file). `read -s` keeps the password out of the terminal.
-
-```bash
-HA='<the URL, without a trailing slash>'
-CID='https://mitoyarzun.github.io/n810-modern/ha-remote/'
-curl -sS -X POST "$HA/auth/login_flow" -H 'Content-Type: application/json' \
-  -d "{\"client_id\":\"$CID\",\"handler\":[\"homeassistant\",null],\"redirect_uri\":\"$CID\"}"; echo
-```
-
-Expected when the server accepts the client id: a JSON object with `"type":"form"`, a `"flow_id"`, `"step_id":"init"` and a `data_schema` with `username` and `password`. Expected when it refuses: HTTP 400 with `{"message":"invalid client id or redirect uri"}` (the text of Home Assistant). Any other answer: write it down and stop; a `401` or a `404` means the URL is wrong.
-
-If the first call gave a flow, continue with the credentials:
+Run in a shell on the development computer (not in a file):
 
 ```bash
-FLOW='<the flow_id from the answer>'
-read -r -p 'username: ' U; read -r -s -p 'password: ' P; echo
-curl -sS -X POST "$HA/auth/login_flow/$FLOW" -H 'Content-Type: application/json' \
-  -d "{\"username\":\"$U\",\"password\":\"$P\",\"client_id\":\"$CID\"}"; echo
-unset P
+HA='<the LAN URL, without a trailing slash>'
+read -r -s -p 'token: ' TOKEN; echo
+curl -sS -H "Authorization: Bearer $TOKEN" "$HA/api/"; echo
 ```
 
-Expected: `{"type":"create_entry","result":"<a code>",...}`, or `{"type":"form","step_id":"mfa",...}` when the account has a second factor (then ask for the code and send `{"code":"<code>","client_id":"$CID"}` to the same URL). Then exchange the code and revoke the tokens at once, so nothing stays on the server:
+Expected: `{"message":"API running."}`. `401: Unauthorized` means that Home Assistant did not accept the token: ask your human partner to copy it again (a character is missing, or the token was deleted), and run `read` again. `curl: (6)` or `curl: (7)` means that the URL is wrong or the server is not on: write it down and stop.
+
+- [ ] **Step 3: Check the token and the TLS chain on the remote URL**
+
+In the same shell, set `HA` to the remote URL and run the `curl` line again (the `TOKEN` variable is still set). Expected: `{"message":"API running."}`. Nabu Casa serves `/api/` and `wss://<host>/api/websocket` on the same HTTPS host, and no extra header is necessary. Then delete the token from the shell:
 
 ```bash
-CODE='<the result code>'
-T=$(curl -sS -X POST "$HA/auth/token" -d "grant_type=authorization_code&code=$CODE&client_id=$CID"); echo "$T" | sed 's/"access_token":"[^"]*"/"access_token":"..."/; s/"refresh_token":"[^"]*"/"refresh_token":"..."/'
-R=$(echo "$T" | sed -n 's/.*"refresh_token":"\([^"]*\)".*/\1/p')
-curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$HA/auth/token" -d "action=revoke&token=$R"
-unset T R CODE
+unset TOKEN
 ```
 
-Expected: a JSON object with `access_token`, `refresh_token`, `expires_in` 1800 and `token_type` `Bearer`; then `200` from the revoke.
-
-- [ ] **Step 3: Run the same check through the remote URL**
-
-Repeat Step 2 with `HA` set to the remote URL. Nabu Casa serves Home Assistant on one HTTPS host; the login flow, `/auth/token` and `wss://<host>/api/websocket` are on that same host, and no extra header is needed. Also check the TLS chain with the curl of the tablet build, because Nabu Casa uses Let's Encrypt and the n810-modern CA store must hold ISRG Root X1:
+Check the TLS chain with the curl of the tablet build, because Nabu Casa uses Let's Encrypt and the n810-modern CA store must hold ISRG Root X1. This check sends no token:
 
 ```bash
-devhost/run.sh "qemu-arm -L /work/sysroot-diablo -E LD_LIBRARY_PATH=/work/out/opt/n810-modern/lib /work/out/opt/n810-modern/bin/curl -sS -o /dev/null -w '%{http_code}\n' --cacert /work/out/opt/n810-modern/ssl/cert.pem '<the remote URL>/'"
+devhost/run.sh "qemu-arm -L /work/sysroot-diablo -E LD_LIBRARY_PATH=/work/out/opt/n810-modern/lib /work/out/opt/n810-modern/bin/curl -sS -o /dev/null -w '%{http_code}\n' --cacert /work/out/opt/n810-modern/ssl/cert.pem '<the remote URL>/api/'"
 ```
 
-Expected: `200` (or `302`/`404`; any HTTP code shows that TLS worked). `curl: (60)` means the CA store misses the root: report it, because `n810-modern-tls` must be updated before the remote acceptance test.
+Expected: `401` (no token was sent; any HTTP code shows that TLS worked). `curl: (60)` means the CA store does not have the root: report it, because `n810-modern-tls` must be updated before the remote acceptance test.
 
 - [ ] **Step 4: Record the result**
 
-Tell your human partner the outcome in one line for each URL: "LAN: accepted" / "remote: accepted", or "refused" with the message. Do not write the URLs. If the client id was refused on either URL, Task 11 is part of this plan: do it after Task 7 and before Task 8. If both accepted, Task 11 is not needed.
+Tell your human partner the outcome in one line for each check: "LAN: API running", "remote: API running", "tablet TLS: ok", or the error text. Do not write the URLs or the token. If a check failed, stop and ask your human partner what to do; the code tasks do not depend on the result, but the acceptance test (Task 9) does.
 
 ---
 
@@ -309,7 +299,7 @@ git commit -m "Add onTopmostChange to Window"
 
 **Interfaces:**
 - Consumes: `ListRow` from `@maemo-react/widgets`.
-- Produces (`types.ts`): `DOMAINS`, `Domain`, `Tokens {access, refresh, expiresAt}`, `Area {id, name}`, `Entity {id, domain, name, areaId, state, attrs}`, `Row extends ListRow {key, name, state, on}`, `Page {key, name, rows}`, `ServiceCall`, `StatesEvent`, `CompressedState`.
+- Produces (`types.ts`): `DOMAINS`, `Domain`, `Area {id, name}`, `Entity {id, domain, name, areaId, state, attrs}`, `Row extends ListRow {key, name, state, on}`, `Page {key, name, rows}`, `ServiceCall`, `StatesEvent`, `CompressedState`.
 - Produces (`model.ts`): `parseAreas(result): Area[]`; `parseDevices(result): Map<deviceId, areaId | null>`; `parseDisplay(result): { display: Map<entityId, DisplayEntry>, hidden: Set<entityId> }`; `Registries {areas, deviceArea, display, hidden}`; `emptyRegistries()`; `domainOf(id)`; `areaOf(id, reg)`; `nameOf(id, attrs, entry)`; `stateText(domain, state, attrs)`; `onOf(domain, state)`; `makeRow(entity, live, pending, prev): Row` (returns `prev` when nothing changed); `applyStates(entities, event, reg): { entities, changed }` (unchanged entities keep their objects); `placeAgain(entities, reg)`; `FAVORITES`, `OTHER`, `pageKeysOf(entity, favorites)`, `pageName(key, areas)`, `sortRows(rows, favoritesOrder?)`. Task 6 builds the store on these.
 
 - [ ] **Step 1: Make the workspace**
@@ -409,13 +399,6 @@ import type { ListRow } from '@maemo-react/widgets';
 
 export const DOMAINS = ['light', 'switch', 'fan', 'input_boolean', 'climate', 'cover'] as const;
 export type Domain = (typeof DOMAINS)[number];
-
-export interface Tokens {
-  access: string;
-  refresh: string;
-  /** Milliseconds since the epoch. Infinity for a long-lived token. */
-  expiresAt: number;
-}
 
 export interface Area {
   id: string;
@@ -713,7 +696,7 @@ export interface Registries {
   deviceArea: Map<string, string | null>;
   /** entity id -> its entry. Hidden entities and entity categories are left out. */
   display: Map<string, DisplayEntry>;
-  /** The hidden entities: never shown, also when a state arrives. */
+  /** The hidden entities and the entities with an entity category: never shown, also when a state arrives. */
   hidden: Set<string>;
 }
 
@@ -764,11 +747,10 @@ export function parseDisplay(result: unknown): { display: Map<string, DisplayEnt
     if (!isObject(e)) continue;
     const id = str(e.ei);
     if (id === null) continue;
-    if (e.hn === true) {
-      hidden.add(id);
+    if (e.hn === true || e.ec !== undefined) {
+      hidden.add(id); // hidden, config and diagnostic entities: never shown, also when a state arrives
       continue;
     }
-    if (e.ec !== undefined) continue; // config and diagnostic entities are not controls of the home
     display.set(id, { areaId: str(e.ai), deviceId: str(e.di), name: str(e.en) });
   }
   return { display, hidden };
@@ -937,15 +919,15 @@ git commit -m "Add the ha-remote workspace with its types and model"
 
 ---
 
-### Task 4: auth.ts, the login flow and the tokens
+### Task 4: auth.ts, the server URL and the token
 
 **Files:**
 - Create: `maemo-react/examples/ha-remote/src/ha/auth.ts`
 - Create: `maemo-react/examples/ha-remote/test/auth.test.ts`
 
 **Interfaces:**
-- Consumes: `Tokens` (types.ts); the globals `fetch`, `Response`, `URL`, `URLSearchParams`.
-- Produces: `CLIENT_ID`; `AuthError` with `code: 'url' | 'network' | 'certificate' | 'server' | 'client_id' | 'invalid_auth' | 'invalid_code' | 'invalid_grant'` and a plain-words `message` for the screen; `AuthDeps {fetch, now}`; `normalizeServer(input): string`; `socketUrl(server): string`; `startLogin(deps, server, username, password): Promise<{kind:'tokens', tokens} | {kind:'mfa', flowId}>`; `finishMfa(deps, server, flowId, code)` with the same result; `refresh(deps, server, tokens): Promise<Tokens>`; `ensureFresh(deps, server, tokens): Promise<Tokens>`; `revoke(deps, server, tokens): Promise<void>`; `messageOf(e): string`. Task 6 uses them.
+- Consumes: the globals `fetch`, `Response`, `URL`; a storage object with `getItem`, `setItem` and `removeItem` (`localStorage` in the application, a fake in the tests).
+- Produces: `TOKEN_REJECTED` (the sign-in message for `auth_invalid` and HTTP 401); `SERVER_KEY` (`ha.server`), `TOKEN_KEY` (`ha.token`); `AuthError` with `code: 'url' | 'token' | 'network' | 'certificate' | 'server' | 'rejected'` and a plain-words `message` for the screen; `AuthDeps {fetch}`; `TokenStorage`; `Credentials {server, token}`; `normalizeServer(input): string`; `normalizeToken(input): string`; `socketUrl(server): string`; `checkToken(deps, server, token): Promise<void>`; `readCredentials(storage): Credentials`; `saveCredentials(storage, server, token)`; `clearToken(storage)`; `messageOf(e): string`. Task 6 uses them.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -953,16 +935,17 @@ Create `maemo-react/examples/ha-remote/test/auth.test.ts`:
 
 ```ts
 import { describe, expect, test } from 'vitest';
-import { AuthError, CLIENT_ID, ensureFresh, finishMfa, normalizeServer, refresh, revoke, socketUrl, startLogin } from '../src/ha/auth.js';
+import {
+  AuthError, SERVER_KEY, TOKEN_KEY, TOKEN_REJECTED, checkToken, clearToken, normalizeServer, normalizeToken, readCredentials, saveCredentials, socketUrl,
+} from '../src/ha/auth.js';
 
 type Answer = { status: number; body: unknown } | Error;
 
 // A fake fetch with scripted answers, in order.
 function fakeFetch(answers: Answer[]) {
-  const calls: Array<{ url: string; method: string; type: string; body: string }> = [];
+  const calls: Array<{ url: string; method: string; auth: string }> = [];
   const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
-    const headers = new Headers(init?.headers);
-    calls.push({ url: String(url), method: init?.method ?? 'GET', type: headers.get('content-type') ?? '', body: String(init?.body ?? '') });
+    calls.push({ url: String(url), method: init?.method ?? 'GET', auth: new Headers(init?.headers).get('authorization') ?? '' });
     const a = answers.shift();
     if (!a) throw new Error('the test gave no answer for ' + String(url));
     if (a instanceof Error) throw a;
@@ -971,12 +954,22 @@ function fakeFetch(answers: Answer[]) {
   return { fetch, calls };
 }
 
-const NOW = 1_000_000;
-const deps = (f: ReturnType<typeof fakeFetch>) => ({ fetch: f.fetch, now: () => NOW });
+// A fake storage: a Map.
+function memory(init: Record<string, string> = {}) {
+  const map = new Map(Object.entries(init));
+  return {
+    map,
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      map.set(k, v);
+    },
+    removeItem: (k: string) => {
+      map.delete(k);
+    },
+  };
+}
+
 const S = 'http://ha:8123';
-const FORM = { status: 200, body: { type: 'form', flow_id: 'f1', step_id: 'init', data_schema: [] } };
-const ENTRY = { status: 200, body: { type: 'create_entry', result: 'code1', version: 1 } };
-const TOKEN = { status: 200, body: { access_token: 'a1', refresh_token: 'r1', expires_in: 1800, token_type: 'Bearer' } };
 const code = async (p: Promise<unknown>) => {
   try {
     await p;
@@ -987,11 +980,11 @@ const code = async (p: Promise<unknown>) => {
 };
 
 describe('normalizeServer', () => {
-  test('adds http, removes the trailing slash, keeps a path', () => {
+  test('adds http, and keeps only the scheme, the host and the port', () => {
     expect(normalizeServer('homeassistant.local:8123')).toBe('http://homeassistant.local:8123');
     expect(normalizeServer('http://ha/')).toBe('http://ha');
     expect(normalizeServer(' https://x.ui.nabu.casa/ ')).toBe('https://x.ui.nabu.casa');
-    expect(normalizeServer('http://h:8123/sub/')).toBe('http://h:8123/sub');
+    expect(normalizeServer('http://h:8123/lovelace/0?edit=1#top')).toBe('http://h:8123');
   });
 
   test('refuses an empty or a non-http URL', () => {
@@ -1006,81 +999,54 @@ describe('normalizeServer', () => {
   });
 });
 
-describe('startLogin', () => {
-  test('the flow, the credentials and the token exchange', async () => {
-    const f = fakeFetch([FORM, ENTRY, TOKEN]);
-    const r = await startLogin(deps(f), S, 'user', 'pass');
-    expect(r).toEqual({ kind: 'tokens', tokens: { access: 'a1', refresh: 'r1', expiresAt: NOW + 1800 * 1000 } });
-    expect(f.calls[0]).toMatchObject({ url: S + '/auth/login_flow', method: 'POST', type: 'application/json' });
-    expect(JSON.parse(f.calls[0].body)).toEqual({ client_id: CLIENT_ID, handler: ['homeassistant', null], redirect_uri: CLIENT_ID });
-    expect(f.calls[1].url).toBe(S + '/auth/login_flow/f1');
-    expect(JSON.parse(f.calls[1].body)).toEqual({ username: 'user', password: 'pass', client_id: CLIENT_ID });
-    expect(f.calls[2]).toMatchObject({ url: S + '/auth/token', type: 'application/x-www-form-urlencoded' });
-    expect(f.calls[2].body).toBe('grant_type=authorization_code&code=code1&client_id=' + encodeURIComponent(CLIENT_ID));
+describe('normalizeToken', () => {
+  test('removes the spaces and the line breaks of a paste at the start and at the end', () => {
+    expect(normalizeToken('  eyJ0.abc.def\n')).toBe('eyJ0.abc.def');
+    expect(normalizeToken('\teyJ0.abc.def\r\n')).toBe('eyJ0.abc.def');
   });
 
-  test('a second factor', async () => {
-    const f = fakeFetch([FORM, { status: 200, body: { type: 'form', flow_id: 'f1', step_id: 'mfa', data_schema: [{ name: 'code' }] } }, ENTRY, TOKEN]);
-    const d = deps(f);
-    const r = await startLogin(d, S, 'user', 'pass');
-    expect(r).toEqual({ kind: 'mfa', flowId: 'f1' });
-    const t = await finishMfa(d, S, 'f1', '123456');
-    expect(t.kind).toBe('tokens');
-    expect(JSON.parse(f.calls[2].body)).toEqual({ code: '123456', client_id: CLIENT_ID });
+  test('refuses an empty token, and a token with a space or a line break inside', () => {
+    expect(() => normalizeToken(' \n')).toThrow(expect.objectContaining({ code: 'token', message: 'Paste the token' }));
+    expect(() => normalizeToken('eyJ0.abc\ndef')).toThrow(expect.objectContaining({ code: 'token' }));
+  });
+});
+
+describe('checkToken', () => {
+  test('GET /api/ with the bearer token; 200 accepts it', async () => {
+    const f = fakeFetch([{ status: 200, body: { message: 'API running.' } }]);
+    expect(await code(checkToken({ fetch: f.fetch }, S, 'tok'))).toBe('no error');
+    expect(f.calls).toEqual([{ url: S + '/api/', method: 'GET', auth: 'Bearer tok' }]);
   });
 
-  test('wrong credentials, a wrong code, and a refused client id', async () => {
-    const bad = { status: 200, body: { type: 'form', flow_id: 'f1', step_id: 'init', errors: { base: 'invalid_auth' } } };
-    expect(await code(startLogin(deps(fakeFetch([FORM, bad])), S, 'u', 'p'))).toBe('invalid_auth: The username or password is not correct');
-    const badCode = { status: 200, body: { type: 'form', flow_id: 'f1', step_id: 'mfa', errors: { base: 'invalid_code' } } };
-    expect(await code(finishMfa(deps(fakeFetch([badCode])), S, 'f1', '0'))).toBe('invalid_code: The code is not correct');
-    const refused = { status: 400, body: { message: 'invalid client id or redirect uri' } };
-    expect(await code(startLogin(deps(fakeFetch([refused])), S, 'u', 'p'))).toMatch(/^client_id: /);
+  test('401 gives the sign-in message', async () => {
+    const f = fakeFetch([{ status: 401, body: '401: Unauthorized' }]);
+    expect(await code(checkToken({ fetch: f.fetch }, S, 'bad'))).toBe('rejected: ' + TOKEN_REJECTED);
+    expect(TOKEN_REJECTED).toBe('Home Assistant did not accept the token. Make a new token in your profile.');
   });
 
   test('network, certificate and server errors', async () => {
     const dns = new TypeError('Failed to fetch', { cause: new Error('Could not resolve host: ha') });
-    expect(await code(startLogin(deps(fakeFetch([dns])), S, 'u', 'p'))).toBe('network: The server did not answer');
+    expect(await code(checkToken({ fetch: fakeFetch([dns]).fetch }, S, 't'))).toBe('network: The server did not answer');
     const tls = new TypeError('Failed to fetch', { cause: new Error('SSL certificate problem: unable to get local issuer certificate') });
-    expect(await code(startLogin(deps(fakeFetch([tls])), S, 'u', 'p'))).toBe('certificate: The certificate is not valid');
-    expect(await code(startLogin(deps(fakeFetch([{ status: 500, body: 'oops' }])), S, 'u', 'p'))).toBe('server: The server answered 500');
-    expect(await code(startLogin(deps(fakeFetch([FORM, { status: 200, body: { type: 'abort', reason: 'x' } }])), S, 'u', 'p'))).toMatch(/^server: /);
+    expect(await code(checkToken({ fetch: fakeFetch([tls]).fetch }, S, 't'))).toBe('certificate: The certificate is not valid');
+    expect(await code(checkToken({ fetch: fakeFetch([{ status: 500, body: 'oops' }]).fetch }, S, 't'))).toBe('server: The server answered 500');
   });
 });
 
-describe('tokens', () => {
-  const fresh = { access: 'a1', refresh: 'r1', expiresAt: NOW + 10 * 60 * 1000 };
-  const old = { access: 'a1', refresh: 'r1', expiresAt: NOW + 30 * 1000 };
-
-  test('ensureFresh keeps a token with more than 60 s left', async () => {
-    const f = fakeFetch([]);
-    expect(await ensureFresh(deps(f), S, fresh)).toBe(fresh);
-    expect(f.calls).toHaveLength(0);
+describe('the token in the storage', () => {
+  test('save, read and clear; the server URL stays', () => {
+    const s = memory();
+    expect(readCredentials(s)).toEqual({ server: '', token: null });
+    saveCredentials(s, S, 'tok');
+    expect(Object.fromEntries(s.map)).toEqual({ [SERVER_KEY]: S, [TOKEN_KEY]: 'tok' });
+    expect([SERVER_KEY, TOKEN_KEY]).toEqual(['ha.server', 'ha.token']);
+    expect(readCredentials(s)).toEqual({ server: S, token: 'tok' });
+    clearToken(s);
+    expect(readCredentials(s)).toEqual({ server: S, token: null });
   });
 
-  test('ensureFresh refreshes a token with less than 60 s left', async () => {
-    const f = fakeFetch([{ status: 200, body: { access_token: 'a2', expires_in: 1800, token_type: 'Bearer' } }]);
-    expect(await ensureFresh(deps(f), S, old)).toEqual({ access: 'a2', refresh: 'r1', expiresAt: NOW + 1800 * 1000 });
-    expect(f.calls[0].body).toBe('grant_type=refresh_token&refresh_token=r1&client_id=' + encodeURIComponent(CLIENT_ID));
-  });
-
-  test('a long-lived token is never refreshed', async () => {
-    const f = fakeFetch([]);
-    const t = { access: 'll', refresh: '', expiresAt: Infinity };
-    expect(await ensureFresh(deps(f), S, t)).toBe(t);
-  });
-
-  test('invalid_grant', async () => {
-    const f = fakeFetch([{ status: 400, body: { error: 'invalid_grant' } }]);
-    expect(await code(refresh(deps(f), S, old))).toBe('invalid_grant: The session ended. Sign in again.');
-  });
-
-  test('revoke posts the refresh token and ignores a network error', async () => {
-    const f = fakeFetch([{ status: 200, body: {} }]);
-    await revoke(deps(f), S, fresh);
-    expect(f.calls[0].body).toBe('action=revoke&token=r1');
-    await revoke(deps(fakeFetch([new TypeError('Failed to fetch')])), S, fresh);
-    await revoke(deps(fakeFetch([])), S, { access: 'll', refresh: '', expiresAt: Infinity });
+  test('a token without a server URL does not count', () => {
+    expect(readCredentials(memory({ 'ha.token': 'tok' }))).toEqual({ server: '', token: null });
   });
 });
 ```
@@ -1092,15 +1058,18 @@ Run `npx vitest run examples/ha-remote/test/auth.test.ts`. Expected: the file fa
 Create `maemo-react/examples/ha-remote/src/ha/auth.ts`:
 
 ```ts
-// The Home Assistant login flow and the tokens (HA spec section 4). Only
-// fetch and Date.now: the tests give fakes.
-import type { Tokens } from './types.js';
+// The server URL and the long-lived access token (HA spec section 4). Only
+// fetch and a storage object: the tests give fakes. There is no login flow,
+// no token refresh and no revoke: the user makes the token in the Home
+// Assistant profile, and deletes it there.
 
-export const CLIENT_ID = 'https://mitoyarzun.github.io/n810-modern/ha-remote/';
-/** Refresh the access token when it expires in less than this. */
-export const REFRESH_MARGIN_MS = 60 * 1000;
+/** The sign-in message when Home Assistant refuses the token: auth_invalid on the socket, or HTTP 401. */
+export const TOKEN_REJECTED = 'Home Assistant did not accept the token. Make a new token in your profile.';
 
-export type AuthCode = 'url' | 'network' | 'certificate' | 'server' | 'client_id' | 'invalid_auth' | 'invalid_code' | 'invalid_grant';
+export const SERVER_KEY = 'ha.server';
+export const TOKEN_KEY = 'ha.token';
+
+export type AuthCode = 'url' | 'token' | 'network' | 'certificate' | 'server' | 'rejected';
 
 /** An error with a plain-words message for the screen (HA spec sections 2 and 7). */
 export class AuthError extends Error {
@@ -1115,10 +1084,23 @@ export class AuthError extends Error {
 
 export interface AuthDeps {
   fetch: typeof fetch;
-  now: () => number;
 }
 
-/** The server URL as the application keeps it: a scheme, no trailing slash. */
+/** The part of localStorage that this module uses. */
+export type TokenStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+export interface Credentials {
+  /** '' when there is no saved server URL. */
+  server: string;
+  /** null when the user is not signed in. */
+  token: string | null;
+}
+
+/**
+ * The server URL as the application keeps it: the scheme, the host and the
+ * port. Home Assistant does not run under a path, and a URL copied from the
+ * browser often has the path of a dashboard.
+ */
 export function normalizeServer(input: string): string {
   let s = input.trim();
   if (s === '') throw new AuthError('url', 'Type the server URL');
@@ -1130,7 +1112,15 @@ export function normalizeServer(input: string): string {
     throw new AuthError('url', 'The server URL is not valid');
   }
   if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.host === '') throw new AuthError('url', 'The server URL must start with http:// or https://');
-  return u.origin + u.pathname.replace(/\/+$/, '');
+  return u.origin;
+}
+
+/** The token as the application keeps it. A paste often adds a space or a line break at the start or at the end. */
+export function normalizeToken(input: string): string {
+  const t = input.trim();
+  if (t === '') throw new AuthError('token', 'Paste the token');
+  if (/\s/.test(t)) throw new AuthError('token', 'The token has a space or a line break in it');
+  return t;
 }
 
 /** The WebSocket URL of a server. */
@@ -1144,102 +1134,37 @@ function networkError(e: unknown): AuthError {
   return new AuthError('network', 'The server did not answer');
 }
 
-interface Answer {
-  status: number;
-  json: Record<string, unknown> | null;
-}
-
-async function post(deps: AuthDeps, url: string, body: string, contentType: string): Promise<Answer> {
+/**
+ * Check the token before the application keeps it: GET /api/ with the
+ * bearer token. Home Assistant answers 200 ({"message":"API running."}), or
+ * 401 when it does not accept the token.
+ */
+export async function checkToken(deps: AuthDeps, server: string, token: string): Promise<void> {
   let r: Response;
   try {
-    r = await deps.fetch(url, { method: 'POST', headers: { 'Content-Type': contentType }, body });
+    r = await deps.fetch(server + '/api/', { method: 'GET', headers: { Authorization: 'Bearer ' + token } });
   } catch (e) {
     throw networkError(e);
   }
-  const text = await r.text();
-  let json: Record<string, unknown> | null = null;
-  try {
-    const v: unknown = JSON.parse(text);
-    if (typeof v === 'object' && v !== null && !Array.isArray(v)) json = v as Record<string, unknown>;
-  } catch {
-    // not JSON: json stays null
-  }
-  return { status: r.status, json };
+  if (r.status === 401) throw new AuthError('rejected', TOKEN_REJECTED);
+  if (r.status !== 200) throw new AuthError('server', 'The server answered ' + r.status);
 }
 
-const postJson = (deps: AuthDeps, url: string, body: unknown) => post(deps, url, JSON.stringify(body), 'application/json');
-const postForm = (deps: AuthDeps, url: string, fields: Record<string, string>) =>
-  post(deps, url, new URLSearchParams(fields).toString(), 'application/x-www-form-urlencoded');
-
-const serverError = (status: number) => new AuthError('server', 'The server answered ' + status);
-
-export type LoginResult = { kind: 'tokens'; tokens: Tokens } | { kind: 'mfa'; flowId: string };
-
-/** Start the login flow. 'mfa' means: ask for the code and call finishMfa. */
-export async function startLogin(deps: AuthDeps, server: string, username: string, password: string): Promise<LoginResult> {
-  const flow = await postJson(deps, server + '/auth/login_flow', { client_id: CLIENT_ID, handler: ['homeassistant', null], redirect_uri: CLIENT_ID });
-  if (flow.status === 400) throw new AuthError('client_id', 'Home Assistant refused the client id of HA Remote');
-  if (flow.status !== 200 || !flow.json || typeof flow.json.flow_id !== 'string') throw serverError(flow.status);
-  const flowId = flow.json.flow_id;
-  const step = await postJson(deps, server + '/auth/login_flow/' + flowId, { username, password, client_id: CLIENT_ID });
-  return stepResult(deps, server, flowId, step);
+/** The saved server URL and token. A token without a server URL does not count. */
+export function readCredentials(storage: TokenStorage): Credentials {
+  const server = storage.getItem(SERVER_KEY) ?? '';
+  const token = storage.getItem(TOKEN_KEY);
+  return { server, token: server !== '' && token ? token : null };
 }
 
-/** Send the second factor to the flow. */
-export async function finishMfa(deps: AuthDeps, server: string, flowId: string, code: string): Promise<LoginResult> {
-  const step = await postJson(deps, server + '/auth/login_flow/' + flowId, { code, client_id: CLIENT_ID });
-  return stepResult(deps, server, flowId, step);
+export function saveCredentials(storage: TokenStorage, server: string, token: string): void {
+  storage.setItem(SERVER_KEY, server);
+  storage.setItem(TOKEN_KEY, token);
 }
 
-async function stepResult(deps: AuthDeps, server: string, flowId: string, r: Answer): Promise<LoginResult> {
-  if (r.status !== 200 || !r.json) throw serverError(r.status);
-  const j = r.json;
-  if (j.type === 'create_entry' && typeof j.result === 'string') return { kind: 'tokens', tokens: await exchange(deps, server, j.result) };
-  if (j.type === 'form') {
-    const errors = typeof j.errors === 'object' && j.errors !== null ? (j.errors as Record<string, unknown>) : {};
-    const base = errors.base;
-    if (base === 'invalid_auth') throw new AuthError('invalid_auth', 'The username or password is not correct');
-    if (base === 'invalid_code') throw new AuthError('invalid_code', 'The code is not correct');
-    if (typeof base === 'string') throw new AuthError('server', 'Home Assistant answered: ' + base);
-    if (j.step_id === 'mfa') return { kind: 'mfa', flowId: typeof j.flow_id === 'string' ? j.flow_id : flowId };
-  }
-  throw new AuthError('server', 'Home Assistant gave an answer that HA Remote does not know');
-}
-
-function tokensFrom(deps: AuthDeps, j: Record<string, unknown>, refreshToken: string): Tokens {
-  if (typeof j.access_token !== 'string') throw new AuthError('server', 'The token answer has no access token');
-  const expiresIn = typeof j.expires_in === 'number' ? j.expires_in : 1800;
-  return { access: j.access_token, refresh: typeof j.refresh_token === 'string' ? j.refresh_token : refreshToken, expiresAt: deps.now() + expiresIn * 1000 };
-}
-
-async function exchange(deps: AuthDeps, server: string, code: string): Promise<Tokens> {
-  const r = await postForm(deps, server + '/auth/token', { grant_type: 'authorization_code', code, client_id: CLIENT_ID });
-  if (r.status !== 200 || !r.json) throw serverError(r.status);
-  return tokensFrom(deps, r.json, '');
-}
-
-/** A new access token. invalid_grant: the refresh token was revoked (HA spec section 4, step 5). */
-export async function refresh(deps: AuthDeps, server: string, tokens: Tokens): Promise<Tokens> {
-  const r = await postForm(deps, server + '/auth/token', { grant_type: 'refresh_token', refresh_token: tokens.refresh, client_id: CLIENT_ID });
-  if (r.status === 400 && r.json?.error === 'invalid_grant') throw new AuthError('invalid_grant', 'The session ended. Sign in again.');
-  if (r.status !== 200 || !r.json) throw serverError(r.status);
-  return tokensFrom(deps, r.json, tokens.refresh);
-}
-
-/** The tokens, refreshed when the access token expires in less than 60 s. A long-lived token has no refresh token. */
-export async function ensureFresh(deps: AuthDeps, server: string, tokens: Tokens): Promise<Tokens> {
-  if (tokens.expiresAt - deps.now() > REFRESH_MARGIN_MS || tokens.refresh === '') return tokens;
-  return refresh(deps, server, tokens);
-}
-
-/** Revoke the refresh token at sign-out. An error is ignored: the tokens go away anyway. */
-export async function revoke(deps: AuthDeps, server: string, tokens: Tokens): Promise<void> {
-  if (tokens.refresh === '') return;
-  try {
-    await postForm(deps, server + '/auth/token', { action: 'revoke', token: tokens.refresh });
-  } catch {
-    // offline: nothing to do
-  }
+/** Delete the token and keep the server URL. The application cannot revoke a long-lived token. */
+export function clearToken(storage: TokenStorage): void {
+  storage.removeItem(TOKEN_KEY);
 }
 
 /** The text of an error for the screen. */
@@ -1261,7 +1186,7 @@ Expected: every test passes; `tsc` prints nothing.
 
 ```bash
 git add maemo-react/examples/ha-remote/src/ha/auth.ts maemo-react/examples/ha-remote/test/auth.test.ts
-git commit -m "Add the Home Assistant login flow and the token refresh"
+git commit -m "Add the server URL and token rules of HA Remote"
 ```
 
 ---
@@ -1274,7 +1199,7 @@ git commit -m "Add the Home Assistant login flow and the token refresh"
 
 **Interfaces:**
 - Consumes: the global `WebSocket` shape (M3a), timers.
-- Produces: `BACKOFF_MS`, `PING_EVERY_MS`, `PONG_WITHIN_MS`; `HaError {code, message}`; `ConnectionEvent` (`connecting`, `connected {haVersion}`, `disconnected {reason, retryInMs}`, `auth-invalid {message, fatal}`); `ConnectionDeps {WebSocket, setTimeout, clearTimeout}`; `createConnection(deps, {url, getToken, onEvent}): Connection` with `start()`, `stop()`, `call(message): Promise<unknown>`, `subscribe(message, onEvent): Promise<number>`, `isConnected()`. `getToken` rejects with an error whose `fatal` is true to stop the reconnects. Task 6 uses it.
+- Produces: `BACKOFF_MS`, `PING_EVERY_MS`, `PONG_WITHIN_MS`; `HaError {code, message}`; `ConnectionEvent` (`connecting`, `connected {haVersion}`, `disconnected {reason, retryInMs}`, `auth-invalid {message}`); `ConnectionDeps {WebSocket, setTimeout, clearTimeout}`; `createConnection(deps, {url, token, onEvent}): Connection` with `start()`, `stop()`, `call(message): Promise<unknown>`, `subscribe(message, onEvent): Promise<number>`, `isConnected()`. After `auth_invalid` the connection stops and does not reconnect: a long-lived token does not become valid again. Task 6 uses it.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1362,13 +1287,13 @@ function fakeTimers() {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function setup(getToken?: () => Promise<string>) {
+function setup() {
   FakeSocket.all = [];
   const timers = fakeTimers();
   const events: ConnectionEvent[] = [];
   const conn = createConnection(
     { WebSocket: FakeSocket as unknown as typeof WebSocket, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout },
-    { url: 'ws://ha:8123/api/websocket', getToken: getToken ?? (async () => 'tok'), onEvent: (e) => events.push(e) },
+    { url: 'ws://ha:8123/api/websocket', token: 'tok', onEvent: (e) => events.push(e) },
   );
   const socket = () => FakeSocket.all[FakeSocket.all.length - 1];
   const types = () => events.map((e) => e.type);
@@ -1489,39 +1414,17 @@ describe('connection', () => {
     expect(t.timers.pending()).toBe(0);
   });
 
-  test('auth_invalid reports; the second in a row is fatal', async () => {
+  test('auth_invalid reports and stops the reconnects', async () => {
     const t = setup();
     t.conn.start();
     await tick();
     t.socket().open();
-    t.socket().serverSend({ type: 'auth_invalid', message: 'Invalid access token' });
-    expect(t.events[t.events.length - 1]).toEqual({ type: 'auth-invalid', message: 'Invalid access token', fatal: false });
+    t.socket().serverSend({ type: 'auth_invalid', message: 'Invalid access token or password' });
+    expect(t.events[t.events.length - 1]).toEqual({ type: 'auth-invalid', message: 'Invalid access token or password' });
     t.socket().serverClose(1000, '');
-    await t.timers.advance(1000);
-    await tick();
-    expect(FakeSocket.all).toHaveLength(2);
-    t.socket().open();
-    t.socket().serverSend({ type: 'auth_invalid', message: 'Invalid access token' });
-    expect(t.events[t.events.length - 1]).toEqual({ type: 'auth-invalid', message: 'Invalid access token', fatal: true });
-    t.socket().serverClose(1000, '');
+    expect(t.events[t.events.length - 1]).toEqual({ type: 'disconnected', reason: 'Connection closed (1000)', retryInMs: null });
     await t.timers.advance(60000);
-    expect(FakeSocket.all).toHaveLength(2);
-  });
-
-  test('a fatal getToken error stops with auth-invalid; a plain one retries', async () => {
-    let n = 0;
-    const t = setup(async () => {
-      n++;
-      if (n === 1) throw new Error('The server did not answer');
-      throw Object.assign(new Error('The session ended. Sign in again.'), { fatal: true });
-    });
-    t.conn.start();
-    await tick();
-    expect(t.events[t.events.length - 1]).toEqual({ type: 'disconnected', reason: 'The server did not answer', retryInMs: 1000 });
-    await t.timers.advance(1000);
-    await tick();
-    expect(t.events[t.events.length - 1]).toEqual({ type: 'auth-invalid', message: 'The session ended. Sign in again.', fatal: true });
-    expect(FakeSocket.all).toHaveLength(0);
+    expect(FakeSocket.all).toHaveLength(1);
   });
 
   test('a binary or broken message is ignored', async () => {
@@ -1564,7 +1467,7 @@ export type ConnectionEvent =
   | { type: 'connecting' }
   | { type: 'connected'; haVersion: string }
   | { type: 'disconnected'; reason: string; retryInMs: number | null }
-  | { type: 'auth-invalid'; message: string; fatal: boolean };
+  | { type: 'auth-invalid'; message: string };
 
 export interface ConnectionDeps {
   WebSocket: typeof WebSocket;
@@ -1574,8 +1477,8 @@ export interface ConnectionDeps {
 
 export interface ConnectionOptions {
   url: string;
-  /** A fresh access token. Reject with an error whose fatal is true to stop the reconnects. */
-  getToken: () => Promise<string>;
+  /** The long-lived access token of the auth message. */
+  token: string;
   onEvent: (event: ConnectionEvent) => void;
 }
 
@@ -1626,7 +1529,6 @@ export function createConnection(deps: ConnectionDeps, options: ConnectionOption
   let retryTimer: number | null = null;
   let pingTimer: number | null = null;
   let pongTimer: number | null = null;
-  let authFailures = 0;
   const waiters = new Map<number, Waiter>();
   const subscriptions = new Map<number, (event: unknown) => void>();
 
@@ -1717,16 +1619,15 @@ export function createConnection(deps: ConnectionDeps, options: ConnectionOption
     if (m.type === 'auth_ok') {
       connected = true;
       attempt = 0;
-      authFailures = 0;
       options.onEvent({ type: 'connected', haVersion: String(m.ha_version ?? '') });
       schedulePing();
       return;
     }
     if (m.type === 'auth_invalid') {
-      authFailures++;
-      const fatal = authFailures >= 2;
-      if (fatal) wanted = false; // Home Assistant closes the socket next; no reconnect then
-      options.onEvent({ type: 'auth-invalid', message: String(m.message ?? ''), fatal });
+      // Home Assistant closes the socket next. A long-lived token does not
+      // become valid again, so there is no reconnect.
+      wanted = false;
+      options.onEvent({ type: 'auth-invalid', message: String(m.message ?? '') });
       return;
     }
     if (typeof m.id !== 'number') return;
@@ -1750,37 +1651,22 @@ export function createConnection(deps: ConnectionDeps, options: ConnectionOption
   function connect() {
     if (socket || !wanted) return;
     options.onEvent({ type: 'connecting' });
-    options.getToken().then(
-      (token) => {
-        if (!wanted || socket) return;
-        const s = new deps.WebSocket(options.url);
-        socket = s;
-        s.onmessage = (e) => {
-          const m = parse(e.data);
-          if (!m) return;
-          if (!connected && m.type === 'auth_required') {
-            s.send(JSON.stringify({ type: 'auth', access_token: token }));
-            return;
-          }
-          handle(m);
-        };
-        s.onerror = () => {};
-        s.onclose = (e) => {
-          if (socket !== s) return;
-          onClosed(e.reason || 'Connection closed (' + e.code + ')');
-        };
-      },
-      (e: unknown) => {
-        if (!wanted) return;
-        const message = e instanceof Error ? e.message : String(e);
-        if (typeof e === 'object' && e !== null && (e as { fatal?: boolean }).fatal) {
-          wanted = false;
-          options.onEvent({ type: 'auth-invalid', message, fatal: true });
-          return;
-        }
-        onClosed(message);
-      },
-    );
+    const s = new deps.WebSocket(options.url);
+    socket = s;
+    s.onmessage = (e) => {
+      const m = parse(e.data);
+      if (!m) return;
+      if (!connected && m.type === 'auth_required') {
+        s.send(JSON.stringify({ type: 'auth', access_token: options.token }));
+        return;
+      }
+      handle(m);
+    };
+    s.onerror = () => {};
+    s.onclose = (e) => {
+      if (socket !== s) return;
+      onClosed(e.reason || 'Connection closed (' + e.code + ')');
+    };
   }
 
   return {
@@ -1865,7 +1751,7 @@ git commit -m "Add the Home Assistant connection with pings and back-off"
 **Interfaces:**
 - Consumes: Tasks 3, 4 and 5.
 - Produces (`actions.ts`): `toggleCall(e)`, `brightnessCall(e, pct)`, `temperatureCall(e, direction)`, `temperatureStep(e)`, `modeCall(e, mode)`, `hvacModes(e)`, `coverFeatures(e)`, `coverCall(e, action)`, `positionCall(e, position)`, `hasBrightness(e)`, `brightnessPct(e)`.
-- Produces (`store.ts`): `createStore(deps): Store`, `State`, `Store`, `StoreDeps`, `Screen`, `Status`, `PENDING_MS`, `PAUSE_AFTER_MS`, `SNAPSHOT_EVERY_MS`. The UI (Task 7) reads `getState()` with `useSyncExternalStore(store.subscribe, store.getState)` and calls the methods.
+- Produces (`store.ts`): `createStore(deps): Store`, `State`, `SignInState {server, error, busy}`, `Store` (with `signIn(server, token): Promise<void>` and `signOut(): void`), `StoreDeps`, `Screen`, `Status`, `PENDING_MS`, `PAUSE_AFTER_MS`, `SNAPSHOT_EVERY_MS`. The UI (Task 7) reads `getState()` with `useSyncExternalStore(store.subscribe, store.getState)` and calls the methods.
 
 - [ ] **Step 1: Move the fakes of Task 5 to a shared file**
 
@@ -2049,6 +1935,7 @@ Create `maemo-react/examples/ha-remote/test/store.test.ts`:
 
 ```ts
 import { describe, expect, test } from 'vitest';
+import { TOKEN_REJECTED } from '../src/ha/auth.js';
 import { PAUSE_AFTER_MS, PENDING_MS, SNAPSHOT_EVERY_MS, createStore, type State } from '../src/ha/store.js';
 import type { StatesEvent } from '../src/ha/types.js';
 import { FakeSocket, fakeStorage, fakeTimers } from './fakes.js';
@@ -2057,9 +1944,6 @@ import states from './fixtures/states.json';
 
 const S = 'http://ha:8123';
 const NOW = 1_700_000_000_000;
-const FORM = { type: 'form', flow_id: 'f1', step_id: 'init', data_schema: [] };
-const ENTRY = { type: 'create_entry', result: 'code1', version: 1 };
-const TOKEN = { access_token: 'a1', refresh_token: 'r1', expires_in: 1800, token_type: 'Bearer' };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const ticks = async (n = 5) => {
   for (let i = 0; i < n; i++) await tick();
@@ -2067,10 +1951,10 @@ const ticks = async (n = 5) => {
 
 // A fake fetch: one answer for each URL suffix, in order of the calls to that suffix.
 function fakeFetch(script: Record<string, unknown[]>) {
-  const calls: Array<{ url: string; body: string }> = [];
+  const calls: Array<{ url: string; auth: string }> = [];
   const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     const u = String(url);
-    calls.push({ url: u, body: String(init?.body ?? '') });
+    calls.push({ url: u, auth: new Headers(init?.headers).get('authorization') ?? '' });
     const key = Object.keys(script).find((k) => u.endsWith(k));
     const a = key ? script[key].shift() : undefined;
     if (a === undefined) throw new TypeError('Failed to fetch', { cause: new Error('no answer for ' + u) });
@@ -2129,7 +2013,8 @@ function setup(init: Record<string, string> = {}, script: Record<string, unknown
     s.send = (data: string) => {
       send(data);
       const m = JSON.parse(String(data));
-      if (m.type === 'ping') s.serverSend({ id: m.id, type: 'pong' });
+      // Later, as a real server: the connection registers the ping after send() returns.
+      if (m.type === 'ping') void Promise.resolve().then(() => s.serverSend({ id: m.id, type: 'pong' }));
     };
   };
   /** Open the socket, authenticate, and serve the registries and the first event. */
@@ -2146,16 +2031,17 @@ function setup(init: Record<string, string> = {}, script: Record<string, unknown
   };
   const signedIn = async () => {
     store.start();
-    await store.signIn(S, 'user', 'pass');
+    await store.signIn(S, 'tok');
     await up();
   };
   return { store, timers, storage, f, banners, socket, st, row, page, subId, up, signedIn, count: () => notifications, setNow: (t: number) => (now = t) };
 }
 
-const LOGIN = () => ({ '/auth/login_flow': [FORM], '/auth/login_flow/f1': [ENTRY], '/auth/token': [TOKEN] });
+/** The answer of GET /api/ to a good token. */
+const API = () => ({ '/api/': [{ message: 'API running.' }] });
 
 describe('start', () => {
-  test('without tokens: the sign-in screen with the saved server', () => {
+  test('without a token: the sign-in screen with the saved server', () => {
     const t = setup({ 'ha.server': S });
     t.store.start();
     expect(t.st().screen).toBe('signin');
@@ -2169,8 +2055,7 @@ describe('start', () => {
       entities: [{ id: 'switch.fan', domain: 'switch', name: 'Fan', areaId: 'kitchen', state: 'on', attrs: { friendly_name: 'Fan' } }],
       haVersion: '2024.12.0',
     };
-    const tokens = { access: 'a1', refresh: 'r1', expiresAt: NOW + 1_000_000 };
-    const t = setup({ 'ha.server': S, 'ha.tokens': JSON.stringify(tokens), 'ha.snapshot': JSON.stringify(snapshot) });
+    const t = setup({ 'ha.server': S, 'ha.token': 'tok', 'ha.snapshot': JSON.stringify(snapshot) });
     t.store.start();
     expect([t.st().screen, t.st().status, t.st().haVersion]).toEqual(['main', 'connecting', '2024.12.0']);
     expect(t.st().pages.map((p) => p.name)).toEqual(['Kitchen']);
@@ -2183,11 +2068,13 @@ describe('start', () => {
 });
 
 describe('sign-in', () => {
-  test('signIn stores the server and the tokens, shows main, and connects', async () => {
-    const t = setup({}, LOGIN());
+  test('signIn checks the token, stores the server and the token, shows main, and connects', async () => {
+    const t = setup({}, API());
     await t.signedIn();
+    expect(t.f.calls).toEqual([{ url: S + '/api/', auth: 'Bearer tok' }]);
     expect(t.storage.getItem('ha.server')).toBe(S);
-    expect(JSON.parse(t.storage.getItem('ha.tokens')!)).toEqual({ access: 'a1', refresh: 'r1', expiresAt: NOW + 1800 * 1000 });
+    expect(t.storage.getItem('ha.token')).toBe('tok');
+    expect(t.socket().sent[0]).toBe(JSON.stringify({ type: 'auth', access_token: 'tok' }));
     expect([t.st().screen, t.st().status, t.st().haVersion]).toEqual(['main', 'connected', '2025.1.0']);
     expect(t.socket().url).toBe('ws://ha:8123/api/websocket');
     expect(t.st().pages.map((p) => p.key)).toEqual(['living_room', 'kitchen', 'other']);
@@ -2198,38 +2085,42 @@ describe('sign-in', () => {
     expect(t.st().lastUpdate).toBe(NOW);
   });
 
-  test('a wrong password keeps the screen and shows the error', async () => {
-    const bad = { type: 'form', flow_id: 'f1', step_id: 'init', errors: { base: 'invalid_auth' } };
-    const t = setup({}, { '/auth/login_flow': [FORM], '/auth/login_flow/f1': [bad] });
+  test('a pasted token loses its spaces and line breaks, and a URL with a path keeps only the origin', async () => {
+    const t = setup({}, API());
     t.store.start();
-    await t.store.signIn('ha:8123', 'user', 'wrong');
+    await t.store.signIn(' https://x.ui.nabu.casa/lovelace/0 ', '  tok\n');
+    expect(t.f.calls).toEqual([{ url: 'https://x.ui.nabu.casa/api/', auth: 'Bearer tok' }]);
+    expect(t.storage.getItem('ha.server')).toBe('https://x.ui.nabu.casa');
+    expect(t.storage.getItem('ha.token')).toBe('tok');
+    expect(t.socket().url).toBe('wss://x.ui.nabu.casa/api/websocket');
+  });
+
+  test('a token that Home Assistant refuses keeps the screen and shows the message', async () => {
+    const t = setup({}, { '/api/': [{ status: 401, message: '401: Unauthorized' }] });
+    t.store.start();
+    await t.store.signIn('ha:8123', 'bad');
     expect(t.st().screen).toBe('signin');
-    expect(t.st().signin).toMatchObject({ server: S, username: 'user', error: 'The username or password is not correct', busy: false });
+    expect(t.st().signin).toEqual({ server: S, error: TOKEN_REJECTED, busy: false });
+    expect(t.storage.getItem('ha.token')).toBeNull();
+    expect(FakeSocket.all).toHaveLength(0);
   });
 
-  test('a second factor', async () => {
-    const mfa = { type: 'form', flow_id: 'f1', step_id: 'mfa', data_schema: [{ name: 'code' }] };
-    const t = setup({}, { '/auth/login_flow': [FORM], '/auth/login_flow/f1': [mfa, ENTRY], '/auth/token': [TOKEN] });
-    t.store.start();
-    await t.store.signIn(S, 'user', 'pass');
-    expect(t.st().signin.mfa).toBe(true);
-    await t.store.submitMfa('123456');
-    expect(t.st().screen).toBe('main');
-    expect(JSON.parse(t.f.calls[2].body)).toEqual({ code: '123456', client_id: 'https://mitoyarzun.github.io/n810-modern/ha-remote/' });
-  });
-
-  test('a bad URL shows the message without a request', async () => {
+  test('a bad URL or an empty token shows the message without a request; no answer shows the network error', async () => {
     const t = setup();
     t.store.start();
-    await t.store.signIn('', 'u', 'p');
+    await t.store.signIn('', 'tok');
     expect(t.st().signin.error).toBe('Type the server URL');
+    await t.store.signIn(S, ' \n');
+    expect(t.st().signin.error).toBe('Paste the token');
     expect(t.f.calls).toHaveLength(0);
+    await t.store.signIn(S, 'tok');
+    expect(t.st().signin).toEqual({ server: S, error: 'The server did not answer', busy: false });
   });
 });
 
 describe('live state', () => {
   test('one notification per message, and the unchanged rows and pages keep their objects', async () => {
-    const t = setup({}, LOGIN());
+    const t = setup({}, API());
     await t.signedIn();
     const before = t.st();
     const desk = t.row('light.desk');
@@ -2245,7 +2136,7 @@ describe('live state', () => {
   });
 
   test('a removed entity goes away, and the selection of a removed entity clears', async () => {
-    const t = setup({}, LOGIN());
+    const t = setup({}, API());
     await t.signedIn();
     t.store.selectEntity('switch.fan');
     t.socket().serverSend({ id: t.subId(), type: 'event', event: { r: ['switch.fan'] } });
@@ -2255,7 +2146,7 @@ describe('live state', () => {
   });
 
   test('toggle sends the call, marks the row pending, and the new state clears it', async () => {
-    const t = setup({}, LOGIN());
+    const t = setup({}, API());
     await t.signedIn();
     t.store.toggle('light.ceiling');
     const sent = JSON.parse(t.socket().sent[t.socket().sent.length - 1]);
@@ -2271,7 +2162,7 @@ describe('live state', () => {
   });
 
   test('no state change in 5 s shows a banner and clears the pending mark', async () => {
-    const t = setup({}, LOGIN());
+    const t = setup({}, API());
     await t.signedIn();
     t.store.toggle('switch.fan');
     await t.timers.advance(PENDING_MS);
@@ -2280,7 +2171,7 @@ describe('live state', () => {
   });
 
   test('a call_service error shows a banner with the message of Home Assistant', async () => {
-    const t = setup({}, LOGIN());
+    const t = setup({}, API());
     await t.signedIn();
     t.store.setMode('climate.thermostat', 'dry');
     const sent = JSON.parse(t.socket().sent[t.socket().sent.length - 1]);
@@ -2292,7 +2183,7 @@ describe('live state', () => {
   });
 
   test('the other actions send their calls', async () => {
-    const t = setup({}, LOGIN());
+    const t = setup({}, API());
     await t.signedIn();
     t.store.setBrightness('light.ceiling', 75);
     t.store.stepTemperature('climate.thermostat', 1);
@@ -2309,7 +2200,7 @@ describe('live state', () => {
   });
 
   test('a disconnect hides the toggles and shows offline; a reconnect brings them back', async () => {
-    const t = setup({}, LOGIN());
+    const t = setup({}, API());
     await t.signedIn();
     t.socket().serverClose();
     expect(t.st().status).toBe('offline');
@@ -2321,7 +2212,7 @@ describe('live state', () => {
   });
 
   test('the snapshot is written 10 s after a change, with the small attributes only', async () => {
-    const t = setup({}, LOGIN());
+    const t = setup({}, API());
     await t.signedIn();
     expect(t.storage.getItem('ha.snapshot')).toBeNull();
     await t.timers.advance(SNAPSHOT_EVERY_MS);
@@ -2336,7 +2227,7 @@ describe('live state', () => {
 
 describe('favorites', () => {
   test('setFavorite adds the Favorites page first, in the order added, and persists', async () => {
-    const t = setup({}, LOGIN());
+    const t = setup({}, API());
     await t.signedIn();
     t.store.setFavorite('switch.fan', true);
     t.store.setFavorite('light.ceiling', true);
@@ -2349,7 +2240,7 @@ describe('favorites', () => {
   });
 
   test('a removed favorite stays in storage and shows nothing', async () => {
-    const t = setup({ 'ha.favorites': JSON.stringify(['switch.fan', 'light.gone']) }, LOGIN());
+    const t = setup({ 'ha.favorites': JSON.stringify(['switch.fan', 'light.gone']) }, API());
     await t.signedIn();
     expect(t.st().pages[0].rows.map((r) => r.key)).toEqual(['switch.fan']);
     t.socket().serverSend({ id: t.subId(), type: 'event', event: { r: ['switch.fan'] } });
@@ -2358,51 +2249,35 @@ describe('favorites', () => {
   });
 });
 
-describe('tokens and sign-out', () => {
-  test('an expired token is refreshed before the connect, and invalid_grant signs out', async () => {
-    const tokens = { access: 'old', refresh: 'r1', expiresAt: NOW + 30 * 1000 };
-    const t = setup(
-      { 'ha.server': S, 'ha.tokens': JSON.stringify(tokens), 'ha.favorites': '["switch.fan"]' },
-      { '/auth/token': [{ access_token: 'new', expires_in: 1800 }, { status: 400, error: 'invalid_grant' }] },
-    );
+describe('the token and sign-out', () => {
+  test('auth_invalid deletes the token and shows the sign-in screen with the server URL; no reconnect', async () => {
+    const t = setup({ 'ha.server': S, 'ha.token': 'old', 'ha.favorites': '["switch.fan"]' });
     t.store.start();
-    await t.up();
-    expect(t.socket().sent[0]).toBe(JSON.stringify({ type: 'auth', access_token: 'new' }));
-    expect(JSON.parse(t.storage.getItem('ha.tokens')!).access).toBe('new');
-    t.setNow(NOW + 1800 * 1000);
-    t.socket().serverClose();
-    await t.timers.advance(1000);
+    await ticks();
+    t.socket().open();
+    expect(t.socket().sent[0]).toBe(JSON.stringify({ type: 'auth', access_token: 'old' }));
+    t.socket().serverSend({ type: 'auth_invalid', message: 'Invalid access token or password' });
+    t.socket().serverClose(1000);
+    await t.timers.advance(60000);
     await ticks();
     expect(t.st().screen).toBe('signin');
-    expect(t.st().signin).toMatchObject({ server: S, error: 'The session ended. Sign in again.' });
-    expect(t.storage.getItem('ha.tokens')).toBeNull();
+    expect(t.st().signin).toEqual({ server: S, error: TOKEN_REJECTED, busy: false });
+    expect(t.storage.getItem('ha.token')).toBeNull();
+    expect(t.storage.getItem('ha.server')).toBe(S);
     expect(t.storage.getItem('ha.favorites')).toBe('["switch.fan"]');
     expect(FakeSocket.all).toHaveLength(1);
   });
 
-  test('auth_invalid makes the next connect refresh the token', async () => {
-    const tokens = { access: 'old', refresh: 'r1', expiresAt: NOW + 1_000_000 };
-    const t = setup({ 'ha.server': S, 'ha.tokens': JSON.stringify(tokens) }, { '/auth/token': [{ access_token: 'new', expires_in: 1800 }] });
-    t.store.start();
-    await ticks();
-    t.socket().open();
-    t.socket().serverSend({ type: 'auth_invalid', message: 'Invalid access token or password' });
-    t.socket().serverClose(1000);
-    await t.timers.advance(1000);
-    await ticks();
-    expect(FakeSocket.all).toHaveLength(2);
-    t.socket().open();
-    expect(t.socket().sent[0]).toBe(JSON.stringify({ type: 'auth', access_token: 'new' }));
-  });
-
-  test('signOut revokes the token, clears the tokens and the snapshot, and keeps the server and the favorites', async () => {
-    const t = setup({}, { ...LOGIN(), '/auth/token': [TOKEN, {}] });
+  test('signOut deletes the token and the snapshot, sends no request, and keeps the server and the favorites', async () => {
+    const t = setup({}, API());
     await t.signedIn();
     t.store.setFavorite('switch.fan', true);
     await t.timers.advance(SNAPSHOT_EVERY_MS);
-    await t.store.signOut();
-    expect(t.f.calls[t.f.calls.length - 1].body).toBe('action=revoke&token=r1');
+    const requests = t.f.calls.length;
+    t.store.signOut();
+    expect(t.f.calls).toHaveLength(requests);
     expect([t.st().screen, t.st().status, t.st().pages.length]).toEqual(['signin', 'offline', 0]);
+    expect(t.st().signin).toEqual({ server: S, error: null, busy: false });
     expect(t.storage.all()).toEqual({ 'ha.server': S, 'ha.favorites': '["switch.fan"]' });
     expect(t.socket().closed).toBe(true);
   });
@@ -2410,7 +2285,7 @@ describe('tokens and sign-out', () => {
 
 describe('topmost', () => {
   test('60 s behind another window closes the socket; coming back connects at once', async () => {
-    const t = setup({}, LOGIN());
+    const t = setup({}, API());
     await t.signedIn();
     t.store.setTopmost(false);
     await t.timers.advance(PAUSE_AFTER_MS - 1);
@@ -2425,7 +2300,7 @@ describe('topmost', () => {
   });
 
   test('coming back before 60 s keeps the socket', async () => {
-    const t = setup({}, LOGIN());
+    const t = setup({}, API());
     await t.signedIn();
     t.store.setTopmost(false);
     await t.timers.advance(30000);
@@ -2436,7 +2311,7 @@ describe('topmost', () => {
   });
 
   test('reconnect from the menu connects at once during a back-off wait', async () => {
-    const t = setup({}, LOGIN());
+    const t = setup({}, API());
     await t.signedIn();
     t.socket().serverClose();
     t.store.reconnect();
@@ -2447,7 +2322,7 @@ describe('topmost', () => {
 
 describe('screens', () => {
   test('about and back', async () => {
-    const t = setup({}, LOGIN());
+    const t = setup({}, API());
     await t.signedIn();
     t.store.showAbout();
     expect(t.st().screen).toBe('about');
@@ -2471,10 +2346,10 @@ Create `maemo-react/examples/ha-remote/src/ha/store.ts`:
 // message. No React, no GTK: the tests give fakes for fetch, WebSocket,
 // localStorage and the timers.
 import { brightnessCall, coverCall, modeCall, positionCall, temperatureCall, toggleCall } from './actions.js';
-import { AuthError, ensureFresh, finishMfa, messageOf, normalizeServer, revoke, socketUrl, startLogin } from './auth.js';
+import { TOKEN_REJECTED, checkToken, clearToken, messageOf, normalizeServer, normalizeToken, readCredentials, saveCredentials, socketUrl } from './auth.js';
 import { HaError, createConnection, type Connection, type ConnectionEvent } from './connection.js';
 import { FAVORITES, OTHER, applyStates, emptyRegistries, makeRow, pageKeysOf, pageName, parseAreas, parseDevices, parseDisplay, placeAgain, sortRows, type Registries } from './model.js';
-import type { Area, Entity, Page, PageRow, Row, ServiceCall, StatesEvent, Tokens } from './types.js';
+import type { Area, Entity, Page, PageRow, Row, ServiceCall, StatesEvent } from './types.js';
 
 /** A service call with no new state in this time shows a banner (HA spec section 3). */
 export const PENDING_MS = 5000;
@@ -2504,10 +2379,8 @@ export type Status = 'offline' | 'connecting' | 'connected';
 
 export interface SignInState {
   server: string;
-  username: string;
-  /** The server asked for a second factor. */
-  mfa: boolean;
   error: string | null;
+  /** The token check (GET /api/) runs. */
   busy: boolean;
 }
 
@@ -2530,11 +2403,12 @@ export interface State {
 export interface Store {
   subscribe(fn: () => void): () => void;
   getState(): State;
-  /** Read the storage, show the snapshot, and connect when there are tokens. */
+  /** Read the storage, show the snapshot, and connect when there is a token. */
   start(): void;
-  signIn(server: string, username: string, password: string): Promise<void>;
-  submitMfa(code: string): Promise<void>;
-  signOut(): Promise<void>;
+  /** Check the token with GET /api/; keep it and connect when Home Assistant accepts it. */
+  signIn(server: string, token: string): Promise<void>;
+  /** Delete the token from the storage. The token stays valid on the server until the user deletes it there. */
+  signOut(): void;
   reconnect(): void;
   selectPage(key: string | null): void;
   selectEntity(id: string | null): void;
@@ -2558,7 +2432,8 @@ interface Snapshot {
   haVersion: string | null;
 }
 
-const KEYS = { server: 'ha.server', tokens: 'ha.tokens', favorites: 'ha.favorites', snapshot: 'ha.snapshot' };
+// ha.server and ha.token belong to auth.ts.
+const KEYS = { favorites: 'ha.favorites', snapshot: 'ha.snapshot' };
 
 function readJson(storage: Storage, key: string): unknown {
   const text = storage.getItem(key);
@@ -2571,13 +2446,6 @@ function readJson(storage: Storage, key: string): unknown {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-function readTokens(storage: Storage): Tokens | null {
-  const t = readJson(storage, KEYS.tokens);
-  if (!isObject(t) || typeof t.access !== 'string' || typeof t.refresh !== 'string') return null;
-  const expiresAt = t.expiresAt === null ? Infinity : t.expiresAt; // JSON has no Infinity
-  return typeof expiresAt === 'number' ? { access: t.access, refresh: t.refresh, expiresAt } : null;
-}
 
 function readFavorites(storage: Storage): string[] {
   const f = readJson(storage, KEYS.favorites);
@@ -2597,7 +2465,7 @@ export function createStore(deps: StoreDeps): Store {
   const listeners = new Set<() => void>();
   let state: State = {
     screen: 'signin',
-    signin: { server: '', username: '', mfa: false, error: null, busy: false },
+    signin: { server: '', error: null, busy: false },
     status: 'offline',
     lastUpdate: null,
     haVersion: null,
@@ -2611,10 +2479,9 @@ export function createStore(deps: StoreDeps): Store {
     versions: deps.versions,
   };
 
-  const authDeps = { fetch: deps.fetch, now: deps.now };
+  const authDeps = { fetch: deps.fetch };
   let server = '';
-  let tokens: Tokens | null = null;
-  let flowId: string | null = null;
+  let token: string | null = null;
   let reg: Registries = emptyRegistries();
   let connection: Connection | null = null;
   let live = false; // the subscription is up: the toggles show
@@ -2767,26 +2634,6 @@ export function createStore(deps: StoreDeps): Store {
 
   // ---- the connection ----
 
-  function saveTokens() {
-    if (tokens) deps.storage.setItem(KEYS.tokens, JSON.stringify({ ...tokens, expiresAt: tokens.expiresAt === Infinity ? null : tokens.expiresAt }));
-    else deps.storage.removeItem(KEYS.tokens);
-  }
-
-  async function getToken(): Promise<string> {
-    if (!tokens) throw Object.assign(new Error('Not signed in'), { fatal: true });
-    try {
-      const fresh = await ensureFresh(authDeps, server, tokens);
-      if (fresh !== tokens) {
-        tokens = fresh;
-        saveTokens();
-      }
-      return fresh.access;
-    } catch (e) {
-      if (e instanceof AuthError && e.code === 'invalid_grant') throw Object.assign(e, { fatal: true });
-      throw e;
-    }
-  }
-
   function onStates(event: unknown) {
     if (!isObject(event)) return;
     const base = firstEvent && isObject(event.a) ? new Map<string, Entity>() : state.entities;
@@ -2835,15 +2682,16 @@ export function createStore(deps: StoreDeps): Store {
         rebuild(state.entities, [], true, { status: 'offline' }); // the toggles go away
         return;
       case 'auth-invalid':
-        if (ev.fatal) void leave(ev.message, false);
-        else if (tokens) tokens = { ...tokens, expiresAt: 0 }; // the next connect refreshes
+        // There is no refresh: the user makes a new token (HA spec section 4).
+        leave(TOKEN_REJECTED);
         return;
     }
   }
 
   function connect() {
     disconnect();
-    const c = createConnection({ WebSocket: deps.WebSocket, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout }, { url: socketUrl(server), getToken, onEvent: onConnectionEvent });
+    if (token === null) return;
+    const c = createConnection({ WebSocket: deps.WebSocket, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout }, { url: socketUrl(server), token, onEvent: onConnectionEvent });
     connection = c;
     c.start();
   }
@@ -2857,41 +2705,27 @@ export function createStore(deps: StoreDeps): Store {
 
   // ---- sign-in and sign-out ----
 
-  function signedIn(t: Tokens) {
-    tokens = t;
-    flowId = null;
-    deps.storage.setItem(KEYS.server, server);
-    saveTokens();
-    set({ screen: 'main', signin: { server, username: '', mfa: false, error: null, busy: false } });
+  function signedIn(t: string) {
+    token = t;
+    saveCredentials(deps.storage, server, t);
+    set({ screen: 'main', signin: { server, error: null, busy: false } });
     connect();
   }
 
-  /** Back to the sign-in screen. With revokeToken, the refresh token is revoked on the server. */
-  async function leave(error: string | null, revokeToken: boolean) {
-    const old = tokens;
+  /** Back to the sign-in screen. The token goes from the storage; the server URL and the favorites stay. */
+  function leave(error: string | null) {
     if (pauseTimer !== null) {
       deps.clearTimeout(pauseTimer);
       pauseTimer = null;
     }
     paused = false;
     disconnect();
-    tokens = null;
-    flowId = null;
-    saveTokens();
+    token = null;
+    clearToken(deps.storage);
     deps.storage.removeItem(KEYS.snapshot);
     snapshotDirty = false;
     reg = emptyRegistries();
-    rebuild(new Map(), [], true, { screen: 'signin', status: 'offline', haVersion: null, lastUpdate: null, signin: { server, username: '', mfa: false, error, busy: false } });
-    if (revokeToken && old) await revoke(authDeps, server, old);
-  }
-
-  function finish(result: Awaited<ReturnType<typeof startLogin>>) {
-    if (result.kind === 'mfa') {
-      flowId = result.flowId;
-      set({ signin: { ...state.signin, busy: false, mfa: true, error: null } });
-      return;
-    }
-    signedIn(result.tokens);
+    rebuild(new Map(), [], true, { screen: 'signin', status: 'offline', haVersion: null, lastUpdate: null, signin: { server, error, busy: false } });
   }
 
   // ---- the store ----
@@ -2906,11 +2740,12 @@ export function createStore(deps: StoreDeps): Store {
     getState: () => state,
 
     start() {
-      server = deps.storage.getItem(KEYS.server) ?? '';
-      tokens = readTokens(deps.storage);
+      const saved = readCredentials(deps.storage);
+      server = saved.server;
+      token = saved.token;
       const favorites = readFavorites(deps.storage);
-      const snapshot = tokens ? readSnapshot(deps.storage) : null;
-      const screen: Screen = tokens ? 'main' : 'signin';
+      const snapshot = token ? readSnapshot(deps.storage) : null;
+      const screen: Screen = token ? 'main' : 'signin';
       const signin = { ...state.signin, server };
       if (snapshot) {
         reg = { ...emptyRegistries(), areas: snapshot.areas };
@@ -2918,42 +2753,36 @@ export function createStore(deps: StoreDeps): Store {
       } else {
         set({ screen, signin, favorites });
       }
-      if (tokens && server) connect();
+      if (token) connect();
     },
 
-    async signIn(serverInput, username, password) {
+    async signIn(serverInput, tokenInput) {
       let s: string;
+      let t: string;
       try {
         s = normalizeServer(serverInput);
+        t = normalizeToken(tokenInput);
       } catch (e) {
         set({ signin: { ...state.signin, error: messageOf(e) } });
         return;
       }
       server = s;
-      set({ signin: { ...state.signin, server, username, busy: true, error: null, mfa: false } });
+      set({ signin: { server, busy: true, error: null } });
       try {
-        finish(await startLogin(authDeps, server, username, password));
+        await checkToken(authDeps, server, t);
       } catch (e) {
-        set({ signin: { ...state.signin, busy: false, error: messageOf(e) } });
+        set({ signin: { server, busy: false, error: messageOf(e) } });
+        return;
       }
+      signedIn(t);
     },
 
-    async submitMfa(code) {
-      if (flowId === null) return;
-      set({ signin: { ...state.signin, busy: true, error: null } });
-      try {
-        finish(await finishMfa(authDeps, server, flowId, code));
-      } catch (e) {
-        set({ signin: { ...state.signin, busy: false, error: messageOf(e) } });
-      }
-    },
-
-    signOut: () => leave(null, true),
+    signOut: () => leave(null),
 
     reconnect() {
       paused = false;
       if (connection) connection.start();
-      else if (tokens && server) connect();
+      else if (token) connect();
     },
 
     selectPage(key) {
@@ -3057,7 +2886,7 @@ git commit -m "Add the HA Remote store and the service call actions"
 
 **Interfaces:**
 - Consumes: `wsproto.py` (M3a Task 2); `fetch`, `WebSocket` (M3a) in the test.
-- Produces: `ha.py <port> [--entities N] [--bind ADDR] [--token-ttl SECONDS] [cert.pem key.pem]`. It serves `POST /auth/login_flow`, `POST /auth/login_flow/<id>`, `POST /auth/token` (`authorization_code`, `refresh_token`, `action=revoke`) and `GET /api/websocket` (auth, `ping`, the three registries, `subscribe_entities` with the compressed change format, `call_service` that changes a state, `unsubscribe_events`, and the test commands `fake/set` and `fake/drop`). The accounts: `user`/`pass` signs in; `mfa`/`pass` then asks for the code `123456`. Six entities in two areas, plus `--entities N` generated lights. `run.sh` starts it on port 8123 without TLS. Tasks 8 and 9 use it.
+- Produces: `ha.py <port> [--entities N] [--bind ADDR] [--token TOKEN] [cert.pem key.pem]`. It serves `GET /api/` (200 with the configured token as `Authorization: Bearer`, else 401) and `GET /api/websocket` (auth with the configured token, `ping`, the three registries, `subscribe_entities` with the compressed change format, `call_service` that changes a state, `unsubscribe_events`, and the test commands `fake/set` and `fake/drop`). The token is `test-token` when `--token` is not given; it is a test value, not a secret. Six entities in two areas, plus `--entities N` generated lights. `run.sh` starts it on port 8123 without TLS. Tasks 8 and 9 use it.
 
 - [ ] **Step 1: Write the server**
 
@@ -3065,13 +2894,15 @@ Create `maemo-react/runtime/test/server/ha.py`:
 
 ```python
 #!/usr/bin/env python3
-"""A fake Home Assistant for the HA Remote tests: the login flow,
-/auth/token, the WebSocket auth, the registries, subscribe_entities with the
-compressed change format, and a call_service that changes a state.
+"""A fake Home Assistant for the HA Remote tests: GET /api/ and the
+WebSocket auth with one long-lived access token, the registries,
+subscribe_entities with the compressed change format, and a call_service
+that changes a state.
 
-    ha.py <port> [--entities N] [--bind ADDR] [--token-ttl SECONDS] [cert.pem key.pem]
+    ha.py <port> [--entities N] [--bind ADDR] [--token TOKEN] [cert.pem key.pem]
 
-Accounts: user/pass signs in; mfa/pass then asks for the code 123456.
+The token is test-token when --token is not given. Other tokens get 401 on
+GET /api/ and auth_invalid on the socket.
 Test commands over the socket: {"id": n, "type": "fake/set", "entity_id": ...,
 "state": ..., "attributes": {...}} changes a state; {"type": "fake/drop"}
 closes the TCP connection without a close frame.
@@ -3083,12 +2914,11 @@ import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 
 from wsproto import Closed, upgrade
 
 HA_VERSION = '2025.1.0'
-CLIENT_ID = 'https://mitoyarzun.github.io/n810-modern/ha-remote/'
 
 
 def state(s, **attrs):
@@ -3099,13 +2929,9 @@ def state(s, **attrs):
 class World:
     """The state that all connections share."""
 
-    def __init__(self, extra, token_ttl):
+    def __init__(self, extra, token):
         self.lock = threading.Lock()
-        self.token_ttl = token_ttl
-        self.flows = {}      # flow id -> {'step': 'init' | 'mfa'}
-        self.codes = {}      # auth code -> username
-        self.refresh = {}    # refresh token -> username
-        self.access = {}     # access token -> expiry
+        self.token = token   # the one long-lived access token that the server accepts
         self.subscribers = []  # (ws, subscription id)
         self.areas = [
             {'area_id': 'living_room', 'name': 'Living room', 'picture': None},
@@ -3139,74 +2965,8 @@ class World:
 
     # ---- auth ----
 
-    def new_flow(self):
-        fid = uuid.uuid4().hex
-        with self.lock:
-            self.flows[fid] = {'step': 'init'}
-        return fid
-
-    def step(self, fid, data):
-        """The answer of POST /auth/login_flow/<fid>."""
-        with self.lock:
-            flow = self.flows.get(fid)
-        if flow is None:
-            return 404, {'message': 'Invalid flow specified'}
-        form = {'type': 'form', 'flow_id': fid, 'handler': ['homeassistant', None], 'errors': {}, 'description_placeholders': None}
-        if flow['step'] == 'init':
-            user, password = data.get('username'), data.get('password')
-            if password != 'pass' or user not in ('user', 'mfa'):
-                return 200, dict(form, step_id='init', errors={'base': 'invalid_auth'}, data_schema=[{'name': 'username', 'type': 'string'}, {'name': 'password', 'type': 'string'}])
-            if user == 'mfa':
-                flow['step'] = 'mfa'
-                return 200, dict(form, step_id='mfa', data_schema=[{'name': 'code', 'type': 'string'}])
-            return 200, self.entry(fid, user)
-        if data.get('code') != '123456':
-            return 200, dict(form, step_id='mfa', errors={'base': 'invalid_code'}, data_schema=[{'name': 'code', 'type': 'string'}])
-        return 200, self.entry(fid, 'mfa')
-
-    def entry(self, fid, user):
-        code = uuid.uuid4().hex
-        with self.lock:
-            self.codes[code] = user
-            self.flows.pop(fid, None)
-        return {'type': 'create_entry', 'flow_id': fid, 'handler': ['homeassistant', None], 'title': user, 'result': code, 'version': 1}
-
-    def tokens(self, user, with_refresh):
-        access = 'acc-' + uuid.uuid4().hex
-        with self.lock:
-            self.access[access] = time.time() + self.token_ttl
-            out = {'access_token': access, 'token_type': 'Bearer', 'expires_in': self.token_ttl, 'ha_auth_provider': 'homeassistant'}
-            if with_refresh:
-                refresh = 'ref-' + uuid.uuid4().hex
-                self.refresh[refresh] = user
-                out['refresh_token'] = refresh
-        return out
-
-    def token(self, form):
-        """The answer of POST /auth/token."""
-        grant = form.get('grant_type', [''])[0]
-        if form.get('action', [''])[0] == 'revoke':
-            with self.lock:
-                self.refresh.pop(form.get('token', [''])[0], None)
-            return 200, {}
-        if grant == 'authorization_code':
-            with self.lock:
-                user = self.codes.pop(form.get('code', [''])[0], None)
-            if user is None or form.get('client_id', [''])[0] != CLIENT_ID:
-                return 400, {'error': 'invalid_request', 'error_description': 'Invalid code'}
-            return 200, self.tokens(user, True)
-        if grant == 'refresh_token':
-            with self.lock:
-                user = self.refresh.get(form.get('refresh_token', [''])[0])
-            if user is None:
-                return 400, {'error': 'invalid_grant'}
-            return 200, self.tokens(user, False)
-        return 400, {'error': 'unsupported_grant_type'}
-
     def token_valid(self, access):
-        with self.lock:
-            expiry = self.access.get(access)
-        return expiry is not None and expiry > time.time()
+        return access == self.token
 
     # ---- states ----
 
@@ -3297,10 +3057,6 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def body(self):
-        n = int(self.headers.get('Content-Length') or 0)
-        return self.rfile.read(n) if n else b''
-
     def reply(self, status, obj):
         data = json.dumps(obj).encode()
         self.send_response(status)
@@ -3310,39 +3066,18 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        if urlparse(self.path).path == '/api/websocket':
+        path = urlparse(self.path).path
+        if path == '/api/websocket':
             self.websocket()
             return
+        if path == '/api/':
+            auth = self.headers.get('Authorization') or ''
+            if auth == 'Bearer ' + self.server.world.token:
+                self.reply(200, {'message': 'API running.'})
+            else:
+                self.reply(401, {'message': '401: Unauthorized'})
+            return
         self.reply(200 if self.path == '/' else 404, {'message': 'fake home assistant'})
-
-    def do_POST(self):
-        path = urlparse(self.path).path
-        world = self.server.world
-        if path == '/auth/login_flow':
-            try:
-                data = json.loads(self.body())
-            except ValueError:
-                data = {}
-            client = urlparse(str(data.get('client_id', '')))
-            redirect = urlparse(str(data.get('redirect_uri', '')))
-            if client.scheme not in ('http', 'https') or client.netloc == '' or redirect.netloc != client.netloc:
-                self.reply(400, {'message': 'invalid client id or redirect uri'})
-                return
-            fid = world.new_flow()
-            self.reply(200, {'type': 'form', 'flow_id': fid, 'handler': ['homeassistant', None], 'step_id': 'init', 'errors': {},
-                             'data_schema': [{'name': 'username', 'type': 'string'}, {'name': 'password', 'type': 'string'}], 'description_placeholders': None})
-        elif path.startswith('/auth/login_flow/'):
-            try:
-                data = json.loads(self.body())
-            except ValueError:
-                data = {}
-            status, obj = world.step(path.rsplit('/', 1)[1], data)
-            self.reply(status, obj)
-        elif path == '/auth/token':
-            status, obj = world.token(parse_qs(self.body().decode()))
-            self.reply(status, obj)
-        else:
-            self.reply(404, {'message': 'not found'})
 
     def websocket(self):
         ws = upgrade(self)
@@ -3402,18 +3137,18 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     args = sys.argv[1:]
     port = int(args.pop(0))
-    extra, bind, ttl = 0, '127.0.0.1', 1800
+    extra, bind, token = 0, '127.0.0.1', 'test-token'
     while args and args[0].startswith('--'):
         flag = args.pop(0)
         if flag == '--entities':
             extra = int(args.pop(0))
         elif flag == '--bind':
             bind = args.pop(0)
-        elif flag == '--token-ttl':
-            ttl = int(args.pop(0))
+        elif flag == '--token':
+            token = args.pop(0)
     server = ThreadingHTTPServer((bind, port), Handler)
     server.daemon_threads = True
-    server.world = World(extra, ttl)
+    server.world = World(extra, token)
     if len(args) >= 2:
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(args[0], args[1])
@@ -3435,10 +3170,10 @@ pgrep -f 'server/ha.py 8123' >/dev/null || { PYTHONPATH=test/server python3 test
 - [ ] **Step 2: Check the HTTP part with curl**
 
 ```bash
-devhost/run.sh 'cd runtime && (PYTHONPATH=test/server python3 test/server/ha.py 8123 >/tmp/ha.log 2>&1 &); sleep 1; C=https://mitoyarzun.github.io/n810-modern/ha-remote/; F=$(curl -s -X POST localhost:8123/auth/login_flow -H "Content-Type: application/json" -d "{\"client_id\":\"$C\",\"handler\":[\"homeassistant\",null],\"redirect_uri\":\"$C\"}"); echo "$F"; FID=$(echo "$F" | python3 -c "import json,sys; print(json.load(sys.stdin)[\"flow_id\"])"); E=$(curl -s -X POST localhost:8123/auth/login_flow/$FID -H "Content-Type: application/json" -d "{\"username\":\"user\",\"password\":\"pass\",\"client_id\":\"$C\"}"); echo "$E"; CODE=$(echo "$E" | python3 -c "import json,sys; print(json.load(sys.stdin)[\"result\"])"); curl -s -X POST localhost:8123/auth/token -d "grant_type=authorization_code&code=$CODE&client_id=$C"; echo; curl -s -X POST localhost:8123/auth/login_flow -H "Content-Type: application/json" -d "{\"client_id\":\"http://other/\",\"redirect_uri\":\"$C\"}"; echo; pkill -f "ha.py 8123"'
+devhost/run.sh 'cd runtime && (PYTHONPATH=test/server python3 test/server/ha.py 8123 >/tmp/ha.log 2>&1 &); sleep 1; curl -s -H "Authorization: Bearer test-token" localhost:8123/api/; echo; curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer nope" localhost:8123/api/; curl -s -o /dev/null -w "%{http_code}\n" localhost:8123/api/; pkill -f "ha.py 8123"'
 ```
 
-Expected: a form with `"step_id": "init"`, then `"type": "create_entry"`, then a token object with `access_token`, `refresh_token` and `"expires_in": 1800`, then `{"message": "invalid client id or redirect uri"}`.
+Expected: `{"message": "API running."}`, then `401`, then `401`.
 
 - [ ] **Step 3: Write the runtime test of the whole stack against the fake**
 
@@ -3446,38 +3181,22 @@ Create `maemo-react/runtime/test/ha-fake.test.js`:
 
 ```js
 // The fake Home Assistant through the real fetch and WebSocket globals: the
-// login flow, the socket auth, the registries, subscribe_entities, and a
+// token check, the socket auth, the registries, subscribe_entities, and a
 // call_service that pushes a change.
 import { test, assert, assertEqual, run } from './harness.js';
 
 const HA = 'http://localhost:8123';
-const CID = 'https://mitoyarzun.github.io/n810-modern/ha-remote/';
+const TOKEN = 'test-token';
 
-async function post(path, body, form = false) {
-  const r = await fetch(HA + path, {
-    method: 'POST',
-    headers: { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json' },
-    body: form ? new URLSearchParams(body).toString() : JSON.stringify(body),
-  });
-  return { status: r.status, json: await r.json() };
-}
-
-let access = '';
-
-test('the login flow gives tokens', async () => {
-  const flow = await post('/auth/login_flow', { client_id: CID, handler: ['homeassistant', null], redirect_uri: CID });
-  assertEqual([flow.status, flow.json.type, flow.json.step_id], [200, 'form', 'init']);
-  const bad = await post('/auth/login_flow/' + flow.json.flow_id, { username: 'user', password: 'nope', client_id: CID });
-  assertEqual(bad.json.errors, { base: 'invalid_auth' });
-  const entry = await post('/auth/login_flow/' + flow.json.flow_id, { username: 'user', password: 'pass', client_id: CID });
-  assertEqual(entry.json.type, 'create_entry');
-  const token = await post('/auth/token', { grant_type: 'authorization_code', code: entry.json.result, client_id: CID }, true);
-  assert(token.json.access_token && token.json.refresh_token, 'tokens');
-  access = token.json.access_token;
-  const fresh = await post('/auth/token', { grant_type: 'refresh_token', refresh_token: token.json.refresh_token, client_id: CID }, true);
-  assert(fresh.json.access_token, 'a new access token');
-  const gone = await post('/auth/token', { grant_type: 'refresh_token', refresh_token: 'ref-nope', client_id: CID }, true);
-  assertEqual([gone.status, gone.json.error], [400, 'invalid_grant']);
+test('GET /api/ accepts the token and refuses the others', async () => {
+  const ok = await fetch(HA + '/api/', { headers: { Authorization: 'Bearer ' + TOKEN } });
+  assertEqual([ok.status, (await ok.json()).message], [200, 'API running.']);
+  const bad = await fetch(HA + '/api/', { headers: { Authorization: 'Bearer nope' } });
+  assertEqual(bad.status, 401);
+  await bad.text();
+  const none = await fetch(HA + '/api/');
+  assertEqual(none.status, 401);
+  await none.text();
 });
 
 test('the socket: auth, registries, subscribe_entities, and a call_service that pushes a change', async () => {
@@ -3499,7 +3218,7 @@ test('the socket: auth, registries, subscribe_entities, and a call_service that 
     });
   const send = (obj) => s.send(JSON.stringify(obj));
   await next((m) => m.type === 'auth_required');
-  send({ type: 'auth', access_token: access });
+  send({ type: 'auth', access_token: TOKEN });
   const ok = await next((m) => m.type === 'auth_ok');
   assertEqual(ok.ha_version, '2025.1.0');
   send({ id: 1, type: 'config/area_registry/list' });
@@ -3570,7 +3289,7 @@ git commit -m "Add a fake Home Assistant server for the HA Remote checks"
 
 **Interfaces:**
 - Consumes: `Store`, `State` (Task 6); `Window` with `onTopmostChange` (Task 2); `List`, `Scale`, `ComboBox`, `ToggleButton`, `Entry`, `Menu`, `banner` (M2a); `maemo:app` (`args`, `quit`, `version`); `maemo:storage` (`flush`); the fake server (Task 7).
-- Produces: the application. Arguments: `--server <url> --user <name> --pass <password>` sign in at start when there are no tokens (for the checks; on the tablet the user types them); `--smoke` toggles the first light after the connect, prints `HA-SMOKE ok <id> <old> -> <new> in <ms> ms, <n> entities` and quits after 2 s (`--stay` keeps the window); `--timing` prints `HA-TIMING snapshot <ms>` at the first paint with pages and `HA-TIMING live <ms>` at the first live state. `examples/ha-remote/dist/ha-remote_0.1.0_all.deb`.
+- Produces: the application. Arguments: `--server <url> --token <token>` sign in at start when there is no token (for the checks with the token `test-token` of the fake server; on the tablet the user pastes or types the real token in the sign-in screen, never on the command line); `--smoke` toggles the first light after the connect, prints `HA-SMOKE ok <id> <old> -> <new> in <ms> ms, <n> entities` and quits after 2 s (`--stay` keeps the window); `--timing` prints `HA-TIMING snapshot <ms>` at the first paint with pages and `HA-TIMING live <ms>` at the first live state. `examples/ha-remote/dist/ha-remote_0.1.0_all.deb`.
 
 - [ ] **Step 1: Write the UI**
 
@@ -3590,7 +3309,7 @@ export function App({ store, onQuit }: { store: Store; onQuit: () => void }) {
     <Window title="HA Remote" onTopmostChange={(top) => store.setTopmost(top)}>
       <Menu>
         <MenuItem onActivate={() => store.reconnect()}>Reconnect</MenuItem>
-        <MenuItem onActivate={() => void store.signOut()}>Sign out</MenuItem>
+        <MenuItem onActivate={() => store.signOut()}>Sign out</MenuItem>
         <MenuItem onActivate={() => store.showAbout()}>About</MenuItem>
         <MenuSeparator />
         <MenuItem onActivate={onQuit}>Quit</MenuItem>
@@ -3605,41 +3324,36 @@ Create `maemo-react/examples/ha-remote/src/ui/SignIn.tsx`:
 
 ```tsx
 import { useState } from 'react';
-import { Box, Button, Entry, Label } from '@maemo-react/widgets';
+import { Box, Button, Entry, Label, ToggleButton } from '@maemo-react/widgets';
 import type { SignInState, Store } from '../ha/store.js';
 
 const DEFAULT_SERVER = 'http://homeassistant.local:8123';
 
 export function SignIn({ store, signin }: { store: Store; signin: SignInState }) {
   const [server, setServer] = useState(signin.server || DEFAULT_SERVER);
-  const [username, setUsername] = useState(signin.username);
-  const [password, setPassword] = useState('');
-  const [code, setCode] = useState('');
-  const fields = !signin.busy && !signin.mfa;
+  const [token, setToken] = useState('');
+  const [show, setShow] = useState(false);
   // No scheme means http: the warning applies (HA spec section 2).
   const plain = !/^https:\/\//i.test(server.trim());
-  const submit = () => {
-    if (signin.mfa) void store.submitMfa(code.trim());
-    else void store.signIn(server, username.trim(), password);
-  };
   return (
     <Box vertical spacing={6}>
       <Label xalign={0}>Server URL</Label>
-      <Entry value={server} onChangeText={setServer} sensitive={fields} />
-      <Label xalign={0}>Username</Label>
-      <Entry value={username} onChangeText={setUsername} sensitive={fields} />
-      <Label xalign={0}>Password</Label>
-      <Entry value={password} onChangeText={setPassword} visibility={false} sensitive={fields} />
-      {signin.mfa ? (
-        <Box vertical spacing={6}>
-          <Label xalign={0}>Code from the authenticator</Label>
-          <Entry value={code} onChangeText={setCode} sensitive={!signin.busy} />
-        </Box>
-      ) : null}
-      <Button onClick={submit} sensitive={!signin.busy}>
-        {signin.busy ? 'Signing in...' : signin.mfa ? 'Send the code' : 'Sign in'}
+      <Entry value={server} onChangeText={setServer} sensitive={!signin.busy} />
+      <Label xalign={0}>Long-lived access token</Label>
+      <Box spacing={4}>
+        {/* GtkEntry takes a paste from the clipboard; the user can copy the token in the browser of the tablet. */}
+        <Entry value={token} onChangeText={setToken} visibility={show} sensitive={!signin.busy} expand />
+        <ToggleButton active={show} onToggle={(on) => setShow(on)}>
+          Show
+        </ToggleButton>
+      </Box>
+      <Label wrap xalign={0}>
+        Make the token in your Home Assistant profile: the "Security" tab, "Long-lived access tokens".
+      </Label>
+      <Button onClick={() => void store.signIn(server, token)} sensitive={!signin.busy}>
+        {signin.busy ? 'Signing in...' : 'Sign in'}
       </Button>
-      {plain && !signin.mfa ? <Label wrap xalign={0}>The password goes over the network without encryption</Label> : null}
+      {plain ? <Label wrap xalign={0}>The token goes over the network without encryption</Label> : null}
       {signin.error ? <Label wrap xalign={0}>{signin.error}</Label> : null}
     </Box>
   );
@@ -3805,6 +3519,9 @@ export function About({ store, state }: { store: Store; state: State }) {
       <Label xalign={0}>{'HA Remote ' + state.versions.app}</Label>
       <Label xalign={0}>{'maemo-react ' + state.versions.runtime}</Label>
       <Label xalign={0}>{'Home Assistant ' + (state.haVersion ?? '(not connected yet)')}</Label>
+      <Label wrap xalign={0}>
+        "Sign out" deletes the token from this tablet only. To stop the token, delete it in your Home Assistant profile, on the "Security" tab.
+      </Label>
       <Button onClick={() => store.showMain()}>Back</Button>
     </Box>
   );
@@ -3868,11 +3585,11 @@ if (TIMING) {
 store.start();
 render(<App store={store} onQuit={() => quitApp(0)} />);
 
+// For the checks against the fake server only. On the tablet the user pastes the token in the sign-in screen.
 const server = flag('--server');
-const user = flag('--user');
-const pass = flag('--pass');
-if (server !== undefined && user !== undefined && pass !== undefined && store.getState().screen === 'signin') {
-  void store.signIn(server, user, pass);
+const token = flag('--token');
+if (server !== undefined && token !== undefined && store.getState().screen === 'signin') {
+  void store.signIn(server, token);
 }
 
 if (SMOKE) {
@@ -3914,23 +3631,23 @@ npm run typecheck
 (cd examples/ha-remote && npm run package)
 ```
 
-Expected: `tsc` prints nothing; `examples/ha-remote/dist/ha-remote_0.1.0_all.deb` exists; `dpkg-deb -I examples/ha-remote/dist/ha-remote_0.1.0_all.deb | grep Depends` (in the container) prints `Depends: maemo-react-runtime (>= 0.3.0)`. If `tsc` rejects a prop (for example `visibility` on `Entry` or `xalign` on `Label`), read `packages/types/generated/intrinsics.d.ts` for the GTK name of the property and use that camel-case name; do not add a prop to the widgets package in this task.
+Expected: `tsc` prints nothing; `examples/ha-remote/dist/ha-remote_0.1.0_all.deb` exists; `dpkg-deb -I examples/ha-remote/dist/ha-remote_0.1.0_all.deb | grep Depends` (in the container) prints `Depends: maemo-react-runtime (>= 0.3.0)`. If `tsc` rejects a prop (for example `visibility` or `expand` on `Entry`, or `xalign` on `Label`), read `packages/types/generated/intrinsics.d.ts` for the GTK name of the property and use that camel-case name; do not add a prop to the widgets package in this task.
 
 - [ ] **Step 3: Run it on the desktop host against the fake server**
 
 ```bash
 npm test
-devhost/run.sh 'export DISPLAY=:99; (Xvfb :99 -screen 0 800x480x16 >/dev/null 2>&1 &); sleep 1; (cd runtime && PYTHONPATH=test/server python3 test/server/ha.py 8123 >/tmp/ha.log 2>&1 &); sleep 1; export MR_APP_ID=ha-remote MR_DATA_DIR=$(mktemp -d); runtime/build/desktop/bin/maemo-react-host examples/ha-remote/dist/app.js --server http://127.0.0.1:8123 --user user --pass pass --smoke; echo "exit $?"; ls -l $MR_DATA_DIR/ha-remote; pkill -f "ha.py 8123"'
+devhost/run.sh 'export DISPLAY=:99; (Xvfb :99 -screen 0 800x480x16 >/dev/null 2>&1 &); sleep 1; (cd runtime && PYTHONPATH=test/server python3 test/server/ha.py 8123 >/tmp/ha.log 2>&1 &); sleep 1; export MR_APP_ID=ha-remote MR_DATA_DIR=$(mktemp -d); runtime/build/desktop/bin/maemo-react-host examples/ha-remote/dist/app.js --server http://127.0.0.1:8123 --token test-token --smoke; echo "exit $?"; ls -l $MR_DATA_DIR/ha-remote; pkill -f "ha.py 8123"'
 ```
 
-Expected: `HA-TIMING snapshot` is absent (no snapshot on the first run), `HA-TIMING live <ms>, 6 entities`, `HA-SMOKE ok light.ceiling on -> off in <ms> ms, 6 entities`, `exit 0`, and `localStorage.json` with mode `-rw-------`. The six entities are the two lights, the switch, the thermostat, the blinds and `input_boolean.guest`; the hidden light and the sensor are not counted. Run the same command a second time with the same `MR_DATA_DIR` (set it by hand) and without `--server`: the tokens and the snapshot are in the file, so `HA-TIMING snapshot` appears before `HA-TIMING live`.
+Expected: `HA-TIMING snapshot` is absent (no snapshot on the first run), `HA-TIMING live <ms>, 6 entities`, `HA-SMOKE ok light.ceiling on -> off in <ms> ms, 6 entities`, `exit 0`, and `localStorage.json` with mode `-rw-------`. The six entities are the two lights, the switch, the thermostat, the blinds and `input_boolean.guest`; the hidden light and the sensor are not counted. Run the same command a second time with the same `MR_DATA_DIR` (set it by hand) and without `--server`: the server URL, the token and the snapshot are in the file, so `HA-TIMING snapshot` appears before `HA-TIMING live`. Then check the sign-in screen by hand on the desktop host (run without `--smoke`, with a new `MR_DATA_DIR`): paste `test-token` with a space before it and a line break after it, tap "Show" (the text shows) and "Sign in" (the main screen comes); sign out from the menu (the sign-in screen shows the URL, the token field is empty); sign in with `nope` (the screen shows "Home Assistant did not accept the token. Make a new token in your profile.").
 
 - [ ] **Step 4: Run it in the emulator and take the screenshot**
 
 The emulator reaches the host at `10.0.2.2` (QEMU user networking), so the fake server runs in the container, without TLS, and the application gets `http://10.0.2.2:8123`. Build the runtime package of M3a first if `runtime/dist/maemo-react-runtime_0.3.0_armel.deb` is missing (`devhost/run.sh 'runtime/build.sh diablo deb'`).
 
 ```bash
-devhost/run.sh '(cd runtime && PYTHONPATH=test/server python3 test/server/ha.py 8123 >/tmp/ha.log 2>&1 &); sleep 1; cp examples/ha-remote/dist/ha-remote_0.1.0_all.deb runtime/dist/ && SHOT=docs/ha-remote-emulator.png MR_DEBS="/work/rel-1.2/n810-modern-tls_1.1_armel.deb runtime/dist/maemo-react-runtime_0.3.0_armel.deb runtime/dist/ha-remote_0.1.0_all.deb" devhost/emulator-run.sh runtime/test/emulator "/opt/n810-modern/bin/maemo-react-host /opt/n810-modern/share/maemo-react/apps/ha-remote/app.js --server http://10.0.2.2:8123 --user user --pass pass --smoke --stay"; pkill -f "ha.py 8123"' > /tmp/m3b-t8.log 2>&1; grep -n 'Setting up\|HA-\|MR-END\|error' /tmp/m3b-t8.log
+devhost/run.sh '(cd runtime && PYTHONPATH=test/server python3 test/server/ha.py 8123 >/tmp/ha.log 2>&1 &); sleep 1; cp examples/ha-remote/dist/ha-remote_0.1.0_all.deb runtime/dist/ && SHOT=docs/ha-remote-emulator.png MR_DEBS="/work/rel-1.2/n810-modern-tls_1.1_armel.deb runtime/dist/maemo-react-runtime_0.3.0_armel.deb runtime/dist/ha-remote_0.1.0_all.deb" devhost/emulator-run.sh runtime/test/emulator "/opt/n810-modern/bin/maemo-react-host /opt/n810-modern/share/maemo-react/apps/ha-remote/app.js --server http://10.0.2.2:8123 --token test-token --smoke --stay"; pkill -f "ha.py 8123"' > /tmp/m3b-t8.log 2>&1; grep -n 'Setting up\|HA-\|MR-END\|error' /tmp/m3b-t8.log
 ```
 
 Expected, after about 5 minutes: three `Setting up ...` lines; `HA-TIMING live`; `HA-SMOKE ok light.ceiling on -> off`; `MR-END rc=0`. Open `docs/ha-remote-emulator.png`: the "HA Remote" window with the pages "Living room", "Kitchen" and "Other" on the left, the entities of the living room in the middle (a check box on the light rows, none on the thermostat and the blinds; the ceiling light shows "Off" after the toggle), "Select an entity" on the right, and "Connected - <time>" at the bottom. Send the screenshot to your human partner. If the window shows the sign-in screen with "The server did not answer", the guest did not reach `10.0.2.2:8123`: check `/tmp/ha.log` for a connection, and run `devhost/emulator-run.sh runtime/test/emulator "curl -s http://10.0.2.2:8123/"` (the stock image has a curl in `/opt/n810-modern/bin` after the TLS package) to see the network path.
@@ -3977,7 +3694,7 @@ git commit -m "Add the HA Remote screens and check them in the emulator"
 - Consumes: the runtime package 0.3.0 and `ha-remote_0.1.0_all.deb` (Task 8); the tablet (SSH on port 2222, R&D mode for `sudo gainroot`); the user's Home Assistant server; the fake server with `--entities` for the size checks.
 - Produces: the acceptance record (HA spec sections 8 and 9), and the "done" of milestone M3 (parent spec section 13).
 
-This task has manual steps. Ask your human partner to do the steps on the tablet and to tell you the result of each one. Never write the server address, a username, a password or a token into the record.
+This task has manual steps. Ask your human partner to do the steps on the tablet and to tell you the result of each one. Never write the server address or the token into the record.
 
 - [ ] **Step 1: Add the toggle measurement to --timing**
 
@@ -4011,7 +3728,7 @@ Expected: both installs end with `Setting up ...`. "HA Remote" appears in the Ex
 
 Ask your human partner to open HA Remote on the tablet and to do these steps with the LAN URL of their server. Write each result as "ok" or the text that the screen shows.
 
-1. Sign in with the username and the password (and the code, if the account has a second factor). Expected: the main screen with "Favorites" absent, one page for each area that has a control, and "Other" when an entity has no area; "Connected - <time>" at the bottom.
+1. Type the LAN URL, and paste the long-lived access token of Task 1 into the token field (copy it in the browser of the tablet, or type it). Tap "Show" to check the text, then "Sign in". Expected: the main screen with "Favorites" absent, one page for each area that has a control, and "Other" when an entity has no area; "Connected - <time>" at the bottom.
 2. Tap the check box of a light. Expected: the row shows "..." and then the new state within a second; the light changes in the home.
 3. Select a dimmable light, drag the brightness slider and release it. Expected: the label follows after the release; the light dims.
 4. Select the thermostat, tap "+" twice, then pick another mode. Expected: the target rises by two steps; the mode changes; the row shows the new values.
@@ -4020,15 +3737,17 @@ Ask your human partner to open HA Remote on the tablet and to do these steps wit
 7. Close the application (menu, Quit) and open it again. Expected: the main screen appears at once with the last known state and "Offline - showing the last known state", then "Connecting...", then "Connected" within a few seconds; the favorite is still there.
 8. Press the Home key, wait 70 s, and come back. Expected: "Offline" or "Connecting..." at the bottom when the window returns, then "Connected" within two seconds (the socket closed after 60 s behind another window and opened again at once).
 9. Turn the wireless off for 30 s and on again. Expected: "Offline - showing the last known state", then "Connected" within a minute (the back-off of 1, 2, 5, 10, 30 s).
-10. Menu, "Sign out". Expected: the sign-in screen with the server URL filled in.
+10. Menu, "Sign out". Expected: the sign-in screen with the server URL filled in and an empty token field. The About screen (before the sign-out) says that the token stays valid until the user deletes it in the profile.
+11. Type a wrong token (change one character of the token) and tap "Sign in". Expected: "Home Assistant did not accept the token. Make a new token in your profile."; the URL stays in its field.
+12. Sign in again with the correct token. Expected: the main screen, as in item 1.
 
 - [ ] **Step 4: The acceptance list through the remote URL**
 
-Repeat steps 1, 2 and 7 of Step 3 with the remote URL (`https://<id>.ui.nabu.casa`, or the public HTTPS name). Nabu Casa serves the login flow, `/auth/token` and `wss://<host>/api/websocket` on the same host, with a Let's Encrypt certificate; nothing in the application changes. If step 1 shows "The certificate is not valid", Task 1 Step 3 already said so: the n810-modern CA store misses the root, and `n810-modern-tls` must be updated first; record it as a blocker. If the sign-in works but the main screen stays on "Connecting...", read the log: start the application over SSH with the lines below and look for the close reason of the socket (the `error` event text of M3a); Nabu Casa closes an idle socket after a few minutes, and the 30 s ping keeps it open.
+Sign out, then repeat items 1, 2 and 7 of Step 3 with the remote URL (`https://<id>.ui.nabu.casa`, or the public HTTPS name) and the same token: a long-lived token is valid on every URL of the server. Nabu Casa serves `/api/` and `wss://<host>/api/websocket` on the same host, with a Let's Encrypt certificate; nothing in the application changes. If step 1 shows "The certificate is not valid", Task 1 Step 3 already said so: the n810-modern CA store misses the root, and `n810-modern-tls` must be updated first; record it as a blocker. If the sign-in works but the main screen stays on "Connecting...", read the log: start the application over SSH with the lines below and look for the close reason of the socket (the `error` event text of M3a); Nabu Casa closes an idle socket after a few minutes, and the 30 s ping keeps it open.
 
 - [ ] **Step 5: Measure the performance targets (HA spec section 8)**
 
-Run the application over SSH with `--timing`, at the default governor, with the real server (the tokens are in `localStorage` after Step 3, so no credentials go on the command line):
+Run the application over SSH with `--timing`, at the default governor, with the real server (the token is in `localStorage` after Step 3 or Step 4, so no token goes on the command line):
 
 ```bash
 A='. /etc/osso-af-init/af-defines.sh; DISPLAY=:0 /opt/n810-modern/bin/maemo-react-host /opt/n810-modern/share/maemo-react/apps/ha-remote/app.js --timing'
@@ -4042,11 +3761,11 @@ Memory with 300 entities, against the fake server on the development computer (t
 
 ```bash
 devhost/run.sh 'cd runtime && PYTHONPATH=test/server python3 test/server/ha.py 8123 --bind 0.0.0.0 --entities 294' &
-ssh -p 2222 user@192.168.0.137 "$A --server http://<dev-ip>:8123 --user user --pass pass" 2>&1 | grep HA-TIMING &
+ssh -p 2222 user@192.168.0.137 "$A --server http://<dev-ip>:8123 --token test-token" 2>&1 | grep HA-TIMING &
 sleep 40; ssh -p 2222 user@192.168.0.137 'ps -o rss= -p $(pidof maemo-react-host)'
 ```
 
-The `--server` arguments sign in only when there are no tokens: sign out on the tablet first (Step 3, item 10). `devhost/run.sh` must publish the port: set `PORTS='-p 0.0.0.0:8123:8123'` in its environment for this run. Expected: `HA-TIMING live` with 300 entities, and an RSS below 30,720 kB (target: less than 30 MB). Repeat with `--entities 1994` (2,000 entities): record the `live` time and the RSS; the risk table asks for a "Loading..." label when a parse takes more than 200 ms, so record whether the window stays blank between `snapshot` and `live`.
+The `--server` arguments sign in only when there is no token: sign out on the tablet first (menu, "Sign out"), and sign in with the real token again after the measurements. `devhost/run.sh` must publish the port: set `PORTS='-p 0.0.0.0:8123:8123'` in its environment for this run. Expected: `HA-TIMING live` with 300 entities, and an RSS below 30,720 kB (target: less than 30 MB). Repeat with `--entities 1994` (2,000 entities): record the `live` time and the RSS; the risk table asks for a "Loading..." label when a parse takes more than 200 ms, so record whether the window stays blank between `snapshot` and `live`.
 
 Repeat the 300-entity run at 165 MHz: `ssh -p 2222 user@192.168.0.137 "echo 'echo powersave > $G/scaling_governor' | sudo gainroot; cat $G/scaling_cur_freq"` before, and `echo ondemand > ...` after. Check that `scaling_cur_freq` prints `165000`; the clock sometimes rises by itself, so read it again after the run.
 
@@ -4065,7 +3784,7 @@ backport kernel, runtime 0.3.0, HA Remote 0.1.0. Server: Home Assistant
 
 | Step | LAN | Remote URL |
 | --- | --- | --- |
-| Sign in | | |
+| Sign in with the token (paste, "Show") | | |
 | Toggle a light | | |
 | Change the brightness | | |
 | Set the thermostat | | |
@@ -4074,7 +3793,8 @@ backport kernel, runtime 0.3.0, HA Remote 0.1.0. Server: Home Assistant
 | Close and open: the snapshot shows first | | |
 | 70 s behind another window: reconnect on return | | - |
 | Wireless off for 30 s: reconnect | | - |
-| Sign out | | - |
+| Sign out: the URL stays, the token field is empty | | - |
+| Wrong token: the message, the URL stays | | - |
 
 ## The performance targets (HA spec section 8)
 
@@ -4102,153 +3822,6 @@ git commit -m "Record the HA Remote acceptance test on the tablet"
 
 ---
 
-### Task 10: Fallback: a long-lived token in the sign-in screen
-
-Do this task only when Task 1 found that Home Assistant refuses the `client_id` (HA spec section 10). Do it after Task 7 and before Task 8, so the emulator check and the acceptance test include it.
-
-**Files:**
-- Modify: `maemo-react/examples/ha-remote/src/ha/auth.ts` (`longLivedTokens`)
-- Modify: `maemo-react/examples/ha-remote/src/ha/store.ts` (`signInWithToken`)
-- Modify: `maemo-react/examples/ha-remote/src/ui/SignIn.tsx` (the token field; write it with Task 8, or add it after)
-- Modify: `maemo-react/runtime/test/server/ha.py` (`token_valid` accepts `llt-test`)
-- Modify: `maemo-react/examples/ha-remote/test/auth.test.ts`, `maemo-react/examples/ha-remote/test/store.test.ts`
-
-**Interfaces:**
-- Produces: `longLivedTokens(token): Tokens` (`refresh` empty, `expiresAt` Infinity; `ensureFresh` never refreshes it, M3b Task 4); `store.signInWithToken(server, token): Promise<void>`; a "Long-lived access token" field under the password. With a token, the username and the password are not used.
-
-- [ ] **Step 1: Write the failing tests**
-
-Add to `maemo-react/examples/ha-remote/test/auth.test.ts`, inside `describe('tokens', ...)`:
-
-```ts
-  test('longLivedTokens never expires and has no refresh token', () => {
-    expect(longLivedTokens(' eyJ.abc ')).toEqual({ access: 'eyJ.abc', refresh: '', expiresAt: Infinity });
-  });
-```
-
-and `longLivedTokens` to the import from `../src/ha/auth.js`. Add to `maemo-react/examples/ha-remote/test/store.test.ts`, inside `describe('sign-in', ...)`:
-
-```ts
-  test('a long-lived token signs in without the login flow, and survives a restart', async () => {
-    const t = setup();
-    t.store.start();
-    await t.store.signInWithToken(S, 'llt-test');
-    await t.up();
-    expect(t.f.calls).toHaveLength(0);
-    expect(t.socket().sent[0]).toBe(JSON.stringify({ type: 'auth', access_token: 'llt-test' }));
-    expect(t.st().status).toBe('connected');
-    expect(JSON.parse(t.storage.getItem('ha.tokens')!)).toEqual({ access: 'llt-test', refresh: '', expiresAt: null });
-    const again = setup(t.storage.all());
-    again.store.start();
-    await again.up();
-    expect([again.st().status, again.f.calls.length]).toEqual(['connected', 0]);
-  });
-
-  test('a wrong long-lived token returns to the sign-in screen', async () => {
-    const t = setup();
-    t.store.start();
-    await t.store.signInWithToken(S, 'bad');
-    for (let i = 0; i < 2; i++) {
-      await ticks();
-      t.socket().open();
-      t.socket().serverSend({ type: 'auth_invalid', message: 'Invalid access token or password' });
-      t.socket().serverClose(1000);
-      await t.timers.advance(1000);
-    }
-    await ticks();
-    expect(t.st().screen).toBe('signin');
-    expect(t.st().signin.error).toBe('Invalid access token or password');
-    expect(t.storage.getItem('ha.tokens')).toBeNull();
-  });
-```
-
-Run `npx vitest run examples/ha-remote`. Expected: the new tests fail (`longLivedTokens` and `signInWithToken` do not exist).
-
-- [ ] **Step 2: Write the code**
-
-Add to `maemo-react/examples/ha-remote/src/ha/auth.ts`, after `ensureFresh`:
-
-```ts
-/** The tokens of a long-lived access token from the Home Assistant profile page: no refresh, no expiry. */
-export function longLivedTokens(token: string): Tokens {
-  return { access: token.trim(), refresh: '', expiresAt: Infinity };
-}
-```
-
-In `maemo-react/examples/ha-remote/src/ha/store.ts`, add to the `Store` interface after `signIn`:
-
-```ts
-  /** Sign in with a long-lived access token instead of the username and the password. */
-  signInWithToken(server: string, token: string): Promise<void>;
-```
-
-add `longLivedTokens` to the import from `./auth.js`, and add to the store object after `signIn`:
-
-```ts
-    async signInWithToken(serverInput, token) {
-      let s: string;
-      try {
-        s = normalizeServer(serverInput);
-      } catch (e) {
-        set({ signin: { ...state.signin, error: messageOf(e) } });
-        return;
-      }
-      if (token.trim() === '') {
-        set({ signin: { ...state.signin, server: s, error: 'Paste the long-lived access token' } });
-        return;
-      }
-      server = s;
-      signedIn(longLivedTokens(token));
-    },
-```
-
-In `maemo-react/examples/ha-remote/src/ui/SignIn.tsx`, add a state `const [token, setToken] = useState('');`, change `submit` to:
-
-```tsx
-  const submit = () => {
-    if (signin.mfa) void store.submitMfa(code.trim());
-    else if (token.trim() !== '') void store.signInWithToken(server, token);
-    else void store.signIn(server, username.trim(), password);
-  };
-```
-
-and add after the password `Entry`:
-
-```tsx
-      <Label xalign={0}>Long-lived access token (instead of the password)</Label>
-      <Entry value={token} onChangeText={setToken} visibility={false} sensitive={fields} />
-```
-
-In `maemo-react/runtime/test/server/ha.py`, change `token_valid` to:
-
-```python
-    def token_valid(self, access):
-        if access == 'llt-test':  # the long-lived token of the tests
-            return True
-        with self.lock:
-            expiry = self.access.get(access)
-        return expiry is not None and expiry > time.time()
-```
-
-- [ ] **Step 3: Run the tests and the checks**
-
-```bash
-npx vitest run examples/ha-remote
-npm run typecheck
-devhost/run.sh 'runtime/test/run.sh desktop test/ha-fake.test.js' > /tmp/m3b-t10.log 2>&1; grep -n 'PASS\|FAIL' /tmp/m3b-t10.log
-```
-
-Expected: every test passes; `tsc` prints nothing; `PASS test/ha-fake.test.js`. In the acceptance test (Task 9), the user makes a long-lived token on the profile page of Home Assistant and pastes it in the field; record "with a long-lived token" in the "Sign in" row.
-
-- [ ] **Step 4: Commit**
-
-```bash
-git add maemo-react/examples/ha-remote/src/ha/auth.ts maemo-react/examples/ha-remote/src/ha/store.ts maemo-react/examples/ha-remote/src/ui/SignIn.tsx maemo-react/runtime/test/server/ha.py maemo-react/examples/ha-remote/test/auth.test.ts maemo-react/examples/ha-remote/test/store.test.ts
-git commit -m "Accept a long-lived access token in the HA Remote sign-in"
-```
-
----
-
 ## Deviations from the HA spec, with the reasons
 
 | Spec | This plan | Why |
@@ -4256,12 +3829,11 @@ git commit -m "Accept a long-lived access token in the HA Remote sign-in"
 | Section 4: send the three registry commands and `subscribe_entities` "in one batch" | the subscription goes after the registry results | the first event is placed and named in one pass; the cost is one round trip on the LAN |
 | Section 5: "the toggles are not available until the connection is live" | the toggle column is empty while offline (`on: null`), the rows stay selectable | a disabled list would also block the detail panel of the snapshot |
 | Section 2: the status line | "Connected - 12:41", "Connecting... - 12:41", "Offline - showing the last known state - 12:41" | the time is the last update, as the spec drawing shows |
-| Section 7: "Refresh token revoked: the sign-in screen, with the server URL filled in" | the same, plus the line "The session ended. Sign in again." under the button | the user learns why the screen came back |
 
 ## Open risks
 
-1. **The client id (Task 1).** Home Assistant checks `client_id` and `redirect_uri` with its indieauth rules; the GitHub Pages URL should pass (same host, https). If it does not, Task 10 is the fallback.
+1. **A wrong token and the IP ban of Home Assistant.** When the user's configuration sets `ip_ban_enabled` and `login_attempts_threshold`, each refused token counts as a failed login. The application sends one request per "Sign in" and does not reconnect after `auth_invalid`, so a loop cannot ban the tablet; a user who types many wrong tokens can. The user removes a ban in `ip_bans.yaml`.
 2. **The CA store and Let's Encrypt (Task 1 Step 3).** If `n810-modern-tls` lacks ISRG Root X1, the remote URL fails in every TLS client of the tablet; that is a change outside this plan.
 3. **Large installations (Task 9 Step 5).** The first `subscribe_entities` event of 2,000 entities is a few MB of JSON; `JSON.parse` on the tablet may take seconds. The plan records it; a "Loading..." label is a follow-up if it is over 200 ms.
 4. **`is-topmost` on the real tablet (Task 2).** typegen saw the property, and the signal name parses; only the tablet shows whether Hildon changes it when the task navigator covers the window. Task 9 Step 3 item 8 checks it.
-5. **A process killed by the task navigator** does not reach the `localStorage` flush of M3a. The snapshot is at most 10 s old then; the tokens are written at sign-in, during idle time within milliseconds.
+5. **A process killed by the task navigator** does not reach the `localStorage` flush of M3a. The snapshot is at most 10 s old then; the token is written at sign-in, during idle time within milliseconds.
