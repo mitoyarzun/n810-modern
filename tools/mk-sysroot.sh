@@ -12,7 +12,8 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# MANIFEST can name another manifest, for example maemo-react's GTK packages.
+# MANIFEST can name another manifest, for example the GTK packages of
+# maemo-react (github.com/mitoyarzun/maemo-react, devhost/sysroot-gtk.manifest).
 MANIFEST="${MANIFEST:-$HERE/diablo-sysroot.manifest}"
 SYSROOT="${1:-$PWD/sysroot-diablo}"
 CACHE="${CACHE:-$PWD/.deb-cache}"

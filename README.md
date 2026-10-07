@@ -504,6 +504,9 @@ is old.
 - [DECISIONS.md](DECISIONS.md) — what the device ships, and why this is built
   the way it is.
 - [BUILDLOG.md](BUILDLOG.md) — the long form: every failure, with the logs.
+- [maemo-react](https://github.com/mitoyarzun/maemo-react) — React applications
+  on the tablet, built on this toolchain. It lived in `maemo-react/` here until
+  2026-10-07.
 
 Prior work: [Maemo In Qemu](https://www.slideshare.net/hrw/maemo-in-qemu-presentation),
 [ssvb/linux-n810](https://github.com/ssvb/linux-n810),
