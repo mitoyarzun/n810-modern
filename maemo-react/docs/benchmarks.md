@@ -55,20 +55,57 @@ counter takes about 75 ms at 165 MHz. That is over the target.
 The M1 runtime is slower than the probe in every row. The gap is largest in
 the GTK setters of the counter (about 10 times).
 
+## M2a, measured on 2026-10-06
+
+`examples/bench --auto` with the four modes, on the runtime 0.2.0. `tree` is
+the 200-row `List` on `GtkTreeView` where every row changes at each step, like
+`list`. `tree1` changes one row of 200 at each step: the HA Remote case.
+
+The tablet kernel has no `userspace` governor. The `powersave` rows hold the
+lowest clock, 165 MHz. Something on the tablet sometimes raises the clock to
+400 MHz, also under `powersave`. Each mode samples the clock once during its
+loop, so the run was repeated until all four modes reported 165 MHz.
+
+| Test | Governor | Clock | Total median | Total p95 | JS median | GTK median | Paint median |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Counter x100 | ondemand | 400 MHz | 33.8 | 36.6 | 20.7 | 3.5 | 9.5 |
+| List of 200 x10 (boxes) | ondemand | 400 MHz | 1034.8 | 1186.5 | 872.8 | 79.7 | 81.7 |
+| Tree of 200 x10 | ondemand | 400 MHz | 297.5 | 304.3 | 111.5 | 99.6 | 89.6 |
+| Tree 1 row x100 | ondemand | 400 MHz | 55.7 | 58.8 | 44.6 | 3.6 | 7.3 |
+| Counter x100 | powersave | 165 MHz | 86.1 | 92.3 | 53.1 | 8.4 | 24 |
+| List of 200 x10 (boxes) | powersave | 165 MHz | 2693.6 | 3006.8 | 2273.4 | 203.1 | 213.2 |
+| Tree of 200 x10 | powersave | 165 MHz | 581.1 | 604.8 | 291.2 | 257.6 | 31.7 |
+| Tree 1 row x100 | powersave | 165 MHz | 143.5 | 152.4 | 115.6 | 9 | 18.5 |
+
+All times are in milliseconds. The rows with n=10 have a p95 equal to the
+maximum. The `cpu` field of each `BENCH` line gave the clock.
+
+A `List` update of 200 changed rows is 3.5 times faster than the box list at
+400 MHz, and 4.6 times faster at 165 MHz.
+
+The spec asks that a simple update paints in less than 50 ms at 165 MHz
+(section 14). The counter row at 165 MHz (86 ms) does not meet that target.
+The `tree1` row is the update that HA Remote makes when one entity changes; it
+does not meet the target at 165 MHz (144 ms). JavaScript is most of the time:
+116 ms of the 144 ms. The earlier estimate of 75 ms for the counter was too
+low.
+
+The hand checks of `examples/widgets` on the tablet passed (Task 10 Step 3):
+tap to select, the toggle column, the brightness `Scale` reports on release
+(`update-policy` works on Maemo's GTK), the mode `ComboBox`, the shared
+favorite state, the hardware Menu key with the "Reconnect" banner, and
+"Remove". At start, Diablo's GtkTreeView selects "Light 0" by itself.
+
 ## Open items for M2b
 
-1. Run `examples/bench --auto` on the tablet at `ondemand` and at 165 MHz
-   (`userspace`), with the modes `counter`, `list`, `tree` and `tree1`, and
-   record the results. The M2a code is ready; the tablet was offline when M2a
-   was built.
-2. Find the cause of the gap to the probe. The candidates are:
+1. Make the JavaScript part of an update faster: at 165 MHz, a change of one
+   row in a 200-row `List` takes 116 ms of JavaScript. The candidates are:
    - react-reconciler 0.34 in the interpreter (the probe used React 18).
+   - the work of `LIST_EXT` for each update: it walks all 200 keys and builds
+     a `Set` even when one row changed.
    - the allocations of `applyProps` at each update.
    - the layout of the label after each text change.
-3. Time `js_set` alone on the tablet.
-4. If `tree` (200 `listStore.set` calls at each step) is still far from the
-   probe's list, add a `listStore.setRow` helper that sets a whole row in one
-   call, and measure again.
-5. `bridgeTime()` counts a signal handler twice when the handler runs inside a
+2. Time `js_set` alone on the tablet.
+3. `bridgeTime()` counts a signal handler twice when the handler runs inside a
    helper that is not marked "emits". This affects only the GTK column, and
    only if a handler is connected to `show` or `hide`.

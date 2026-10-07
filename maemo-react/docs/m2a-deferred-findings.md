@@ -3,17 +3,6 @@
 The reviews of M2a found these items and deferred them. They are small or
 theoretical. Fix an item when you work on the file that it names.
 
-## Pending: Task 10 on the tablet
-
-The tablet was offline when M2a was built. Do these steps of Task 10 in
-`docs/plans/2026-10-06-maemo-react-m2a.md` when the tablet is online:
-
-- Step 2: deploy the 0.2.0 runtime, `examples/widgets` and `examples/bench`.
-- Step 3: the seven hand checks. Watch the `update-policy` of the brightness
-  `Scale` (point 3), and the auto-select of row 0 by Diablo's GtkTreeView.
-- Step 4: the benchmark at `ondemand` and at 165 MHz (`userspace`).
-- Step 5 item 3: the M2a results table in `docs/benchmarks.md`.
-
 ## Open: needs the tablet
 
 - A whole-window unmount on Hildon destroys the menu before the window.
