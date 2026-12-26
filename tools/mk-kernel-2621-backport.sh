@@ -189,6 +189,18 @@ if [ "${PREEMPT:-0}" = "1" ]; then
   grep -E '^CONFIG_(PREEMPT|LOCK_KERNEL|PREEMPT_BKL)=' .config | sed 's/^/    /'
 fi
 
+# POLICY_ROUTING=1 is only for tailscaled with a TUN device, which adds ip
+# rules when it starts and exits if it cannot. Without a TUN device
+# (--tun=userspace-networking) it does not need them. Off by default, because
+# it has had no test on a tablet.
+if [ "${POLICY_ROUTING:-0}" = "1" ]; then
+  echo "==> Enabling policy routing"
+  sed -i 's/^# CONFIG_IP_ADVANCED_ROUTER is not set/CONFIG_IP_ADVANCED_ROUTER=y\nCONFIG_IP_MULTIPLE_TABLES=y/' .config
+  { yes '' || :; } | make ARCH=arm oldconfig > "$WORK/oldconfig-routing.log" 2>&1
+  grep '^CONFIG_IP_MULTIPLE_TABLES=y' .config | sed 's/^/    /' || {
+    echo "    CONFIG_IP_MULTIPLE_TABLES did not stick"; exit 1; }
+fi
+
 echo "==> Building zImage"
 if make ARCH=arm CROSS_COMPILE=arm-linux-gnueabi- -j"$JOBS" zImage > "$WORK/build.log" 2>&1; then
   ls -la arch/arm/boot/zImage | sed 's/^/    /'
