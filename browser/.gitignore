@@ -1,0 +1,6 @@
+# Made by build-qemu.sh and build-system.py
+web/qemu-system-arm*
+web/*.gz
+web/sizes.json
+smoke/
+__pycache__/

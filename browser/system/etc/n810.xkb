@@ -1,0 +1,7 @@
+// The keyboard of the N810, in Nokia's own layout. build-system.py compiles it.
+xkb_keymap {
+    xkb_keycodes { include "evdev" };
+    xkb_types { include "complete" };
+    xkb_compat { include "complete" };
+    xkb_symbols { include "nokia_vndr/rx-44(us)" };
+};

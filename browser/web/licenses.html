@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Licenses and source code: N810 emulator</title>
+<link rel="stylesheet" href="style.css">
+<main>
+  <header>
+    <h1>Licenses and source code</h1>
+    <p>This page sends you copies of free software. Here is what they are, under which licenses, and where the source code is. There are no closed Nokia files in it.</p>
+  </header>
+  <ul class="licenses">
+    <li><b>QEMU</b> (<code>qemu-system-arm.wasm.gz</code>): GPL-2.0. The source is <a href="https://github.com/ktock/qemu-wasm/tree/0ef7b4e2814b231705d8371dd7997f5b72e70baf">qemu-wasm</a> with <a href="https://github.com/mitoyarzun/n810-modern/blob/main/browser/qemu-n810.patch">our changes</a>. The <a href="https://github.com/mitoyarzun/n810-modern/blob/main/browser/build-qemu.sh">build script</a> names the exact versions of zlib, libffi, GLib, PCRE2 and Pixman, which are part of the file.</li>
+    <li><b>Linux 2.6.21</b> for the N810 (<code>zImage.gz</code>): GPL-2.0. The <a href="https://github.com/mitoyarzun/n810-modern/blob/main/tools/mk-kernel-2621-backport.sh">build script</a> takes Nokia's published source and applies the changes of n810-modern.</li>
+    <li><b>Maemo 4.1.2</b> (<code>system.cpio.gz</code>): the <a href="https://github.com/mitoyarzun/n810-modern/blob/main/browser/system.manifest">list of packages</a> has the versions. The sources are in <a href="https://maemo.wunderwungiel.pl/repository.maemo.org/pool/">the package archive</a>, beside each package.
+      <ul>
+        <li>GPL: Matchbox window manager, BusyBox</li>
+        <li>LGPL: glibc, GLib, GTK+, Pango, ATK, Hildon, Sapwood, tslib, EsounD, libosso, libhal, GConf</li>
+        <li>MIT, X11, BSD and similar: the X server, the X libraries, xkbcomp and the keyboard layouts, Cairo, Fontconfig, FreeType, Expat, libxml2, libpng, zlib</li>
+        <li>D-Bus: GPL-2.0 or AFL-2.1</li>
+        <li>The Plankton theme: <a href="https://creativecommons.org/licenses/by-sa/2.5/">CC BY-SA 2.5</a>, by Nokia, not changed</li>
+        <li>DejaVu fonts: the Bitstream Vera license</li>
+      </ul>
+    </li>
+    <li><b>curl and OpenSSL</b>: the curl license and Apache-2.0. The <a href="https://github.com/mitoyarzun/n810-modern/tree/main/tools">build scripts</a> are in n810-modern.</li>
+    <li><b>maemo-react</b>, which runs the app: <a href="https://github.com/mitoyarzun/maemo-react">source code and license</a>. It includes QuickJS and React (MIT).</li>
+  </ul>
+  <p><a href="./">Back to the emulator</a></p>
+</main>
+</html>
