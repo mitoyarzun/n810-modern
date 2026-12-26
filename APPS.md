@@ -134,25 +134,27 @@ So a userspace VPN can move packets. That was the only hard blocker.
 **Kernel WireGuard: no.** `wireguard-linux-compat` reaches back to Linux 3.10.
 This kernel is 2.6.21, which is not close.
 
-**wireguard-go and boringtun: no,** and the reason is sharper than "the
+**wireguard-go and boringtun: not on the stock kernel,** and the reason is sharper than "the
 kernel is too old". `tools/probe-kernel.sh` asks the kernel for the syscalls
 these runtimes make:
 
 ```
 futex WAIT         present, errno=Resource temporarily unavailable
 futex WAIT_PRIVATE ABSENT  (ENOSYS)   (Go runtime locks)
-eventfd2           ABSENT  (ENOSYS)   (Go netpollBreak)
+eventfd2           ABSENT  (ENOSYS)   (Go 1.23+ netpoll)
 epoll_create1      ABSENT  (ENOSYS)   (Go + Node netpoll)
+epoll_pwait NULL   ABSENT  (ENOSYS)   (Go netpoll)
 pipe2              ABSENT  (ENOSYS)   (Node, libuv)
 accept4            ABSENT  (ENOSYS)   (Go, libuv)
 getrandom          ABSENT  (ENOSYS)   (Go, Rust, Node)
 ```
 
 Plain `futex` works. `FUTEX_WAIT_PRIVATE`, which the Go runtime uses for every
-mutex, does not exist -- it arrived in 2.6.22. **Go cannot take a lock on this
-kernel**, so no Go program runs, whatever you compile it with. Static linking
-does not help, because the gap is the kernel, not glibc. This is the one gate
-you can remove -- see [Upgrading the kernel](#upgrading-the-kernel).
+mutex, does not exist -- it arrived in 2.6.22. **Go cannot take a lock on the
+stock kernel**, so no Go program runs, whatever you compile it with. Static
+linking does not help, because the gap is the kernel, not glibc. The backport
+kernel removes this gate for Go 1.22 -- see
+[The kernel](#the-kernel-backport-dont-upgrade).
 
 **A userspace WireGuard in C: yes, and nothing blocks it.** WireGuard needs
 three primitives, and the OpenSSL 3.5.8 we already ship has all three. Asked
@@ -172,8 +174,45 @@ item in this document where the device needs no bridge at all.
 
 ### Tailscale
 
-The client is Go, so the syscall table above rules it out. The tablet cannot
-be a tailnet node. It can still reach the tailnet, in three ways.
+**On the stock kernel: no. On the backport kernel: tailscaled starts, in the
+emulator.** Nobody has run it on a tablet, and nobody has joined a tailnet with
+it. The emulator has no network, so it cannot show that.
+
+Go 1.22 is the last Go that runs on this kernel, and Tailscale 1.72.1 is the
+last release that builds with it (1.74 needs Go 1.23).
+`tools/build-tailscale.sh` builds it and `tools/tailscale-smoke.sh` starts it:
+
+| | Backport kernel | With `POLICY_ROUTING=1` too |
+| --- | --- | --- |
+| `--tun=userspace-networking` | **starts** | **starts** |
+| TUN device | exits: `adding IP rules: invalid argument` | starts, with `TS_DEBUG_USE_IP_COMMAND=true` |
+
+| Size and memory | |
+| --- | --- |
+| `tailscaled`, with the `tailscale` command inside it | 21.5 MB, about 10.7 MB in JFFS2 |
+| Resident memory, logged out and idle | 14 MB of 128 MB |
+
+The memory grows after login, with the number of peers and with traffic. That
+is not measured.
+
+**Use userspace networking.** Programs on the tablet reach the tailnet through
+the SOCKS5 or HTTP proxy of `tailscaled` on 127.0.0.1. By design, tailnet
+machines can also reach servers on the tablet, such as SSH. The TUN mode needs a kernel option
+that has had no test on a tablet. It must also run with
+`--netfilter-mode=off`, because the kernel has no NAT, no `mangle` table and no
+`MARK` target. It also exits if WiFi is off when it starts: without a default
+route it binds to `lo`, and 2.6.21 refuses an interface name of less than four
+bytes.
+
+**The security cost.** Tailscale 1.72.1 is from 2024 and Go 1.22 had its last
+release in February 2025. Neither gets fixes.
+[Tailscale's bulletins](https://tailscale.com/security-bulletins) list many
+problems with a fix in a later version. Most are in Tailscale SSH and
+`tailscale serve`, so do not turn those on. Give the tablet a tag, and an ACL
+that lets it reach only what it needs. Tailscale can also stop accepting old
+clients.
+
+The tablet can also reach the tailnet with nothing new on it, in three ways.
 
 **1. A SOCKS5 proxy. Works today, no code.** Run `tailscaled` in userspace
 mode on any machine on the LAN:
@@ -195,17 +234,35 @@ Both flags are in tailscaled 1.98.9. Only proxy-aware programs benefit.
 reaches that port gets your whole tailnet. Bind it to one interface and
 firewall it to the tablet's address. Never bind it to `0.0.0.0`.
 
-**2. A subnet router. Works today, and every program benefits.** A LAN machine
-runs `tailscale up --advertise-routes=100.64.0.0/10`, and the tablet takes a
-static route through it:
+**2. A static route through a tailnet machine. Not tested.** Every program
+benefits, and at home it needs no Tailscale on the tablet. An earlier version of
+this file told you to run `tailscale up --advertise-routes=100.64.0.0/10`. **Do
+not.** That flag offers a LAN to the tailnet, which is the other direction, and
+a machine on the tailnet already has a route to 100.64.0.0/10.
+
+The machine must forward packets, and it must also masquerade them:
 
 ```
-ip route add 100.64.0.0/10 via <router-lan-ip>
+# on the tailnet machine
+sysctl -w net.ipv4.ip_forward=1
+iptables -t nat -A POSTROUTING -s <tablet-lan-ip>/32 -o tailscale0 -j MASQUERADE
+
+# on the tablet
+ip route add 100.64.0.0/10 via <machine-lan-ip>
 ```
 
-More transparent than the proxy, because it needs no per-program support. The
-tablet still has no Tailscale identity, and MagicDNS needs its resolver
-pointed at the router.
+Tailscale does not add that rule. Its own masquerade rule
+(`util/linuxfw/iptables_runner.go`) covers only packets that came in from
+`tailscale0`, on their way to the LAN. Without the rule, the packets leave with
+the tablet's LAN address, and the other tailnet machines drop them, because that
+address does not belong to the machine that sent them. The alternative is to
+advertise and approve the LAN subnet, and to accept it on each tailnet machine,
+which opens the whole LAN.
+
+With the rule, the tablet acts as that machine for the whole tailnet, so keep
+the `/32`. If the `FORWARD` policy is `DROP`, as Docker sets it, check that
+traffic from the LAN to `tailscale0` is accepted. The tablet has no Tailscale
+identity, and MagicDNS names need a resolver on that machine.
 
 **3. A WireGuard bridge. Needs the C client above written first.** A plain
 WireGuard endpoint that is itself on the tailnet gives the tablet an encrypted
@@ -214,8 +271,8 @@ above does. [TailGuard](https://github.com/juhovh/tailguard) is an existing
 container for exactly this case: a WireGuard host that cannot run Tailscale
 binaries.
 
-**Joining as a real node: no.** That means reimplementing the control plane,
-DERP relays, MagicDNS and NAT traversal in C. Whether Tailscale still accepts
+**A tailnet client in C: no.** That means reimplementing the control plane,
+DERP relays, MagicDNS and NAT traversal. Whether Tailscale still accepts
 WireGuard-only peers directly is worth checking before building option 3; we
 did not confirm it either way.
 
@@ -276,6 +333,9 @@ before and after:
 | `epoll_create1` | ENOSYS | **present** |
 | `pipe2` | ENOSYS | **present** |
 | `accept4` | ENOSYS | **present** |
+| `epoll_pwait`, `ppoll` with a NULL mask | ENOSYS | **present** |
+| `SOCK_CLOEXEC`, `SOCK_NONBLOCK` | EINVAL | **present** |
+| `TUNGETIFF` | EINVAL | **present** |
 | `eventfd2` | ENOSYS | still absent — needs `anon_inodes` |
 | `getrandom` | ENOSYS | absent (3.17; callers use `/dev/urandom`) |
 
@@ -304,9 +364,19 @@ already exist. See `tools/backport-syscalls.py`, including the caveat that the
 wrappers reintroduce the `O_CLOEXEC` race those syscalls were invented to
 close.
 
-**What it still does not buy.** Go's floor is 2.6.32, and 3.2 from Go 1.24.
-These syscalls are necessary, not proven sufficient — whether Go actually runs
-is the next experiment, and `eventfd` is the likely next blocker.
+The rows from `epoll_pwait` to `TUNGETIFF`, and a fix for signal return, are
+newer than the kernel in release 1.2. They ran only in the emulator.
+
+**Go 1.22 runs on it.** `tools/go-probe` tests goroutines, mutexes, timers,
+garbage collection, signals, TCP and UDP on loopback, files and child
+processes, and all 13 checks pass in the emulator. Officially Go 1.22 needs
+2.6.32. The syscalls were not enough by themselves: Nokia's kernel also had a
+bug in signal return that stopped a Go program at its first signal. See
+[BUILDLOG.md](BUILDLOG.md), section 15.
+
+**What it still does not buy.** Go 1.23 and later. From 1.23 the runtime calls
+`eventfd2` when it starts its network poller, where 1.22 uses a pipe. `eventfd2`
+needs `anon_inodes`, which is a real port. Go 1.24 also asks for Linux 3.2.
 
 ## Upgrading the kernel
 

@@ -16,14 +16,29 @@ WHAT THIS ADDS
                              program can take a lock.
   epoll_create1              epoll with EPOLL_CLOEXEC
   pipe2, dup3, accept4       the flag-taking forms of pipe, dup2 and accept
+  SOCK_CLOEXEC, SOCK_NONBLOCK
+                             the same flags, in the type argument of socket
+                             and socketpair. Go's own netlink code passes
+                             them and has no fallback, so listing the network
+                             interfaces fails without them.
+  TUNGETIFF                  reads back the name and flags of a TUN device.
+                             wireguard-go asks for both after TUNSETIFF.
+  epoll_pwait                epoll_wait with a signal mask. The Go runtime
+                             makes every poll through this call, and always
+                             with a NULL mask. A mask that is not NULL gets
+                             ENOSYS: see the caveat below.
+  ppoll                      the same for poll. Go's unix.Poll is a ppoll with
+                             a NULL mask. wireguard-go waits on its netlink
+                             socket with it when it has a TUN device.
 
 WHAT IT DOES NOT ADD
 
   eventfd/eventfd2           2.6.21 has no fs/anon_inodes.c, which the eventfd
                              implementation is built on. Porting it means
-                             bringing anon_inodes back first. Go 1.19+ uses
-                             eventfd for netpollBreak, so this is the next
-                             piece of work if Go turns out to need it.
+                             bringing anon_inodes back first. The Go runtime
+                             uses eventfd2 in netpollinit from Go 1.23. Go
+                             1.22 and earlier use a pipe there, through
+                             pipe2, so they do not need it.
   getrandom                  arrived in 3.17; callers fall back to
                              /dev/urandom, which the device has.
 
@@ -55,13 +70,38 @@ mask at the top of sys_futex covers every site.
 
 CAVEAT ON THE FLAG-TAKING SYSCALLS
 
-epoll_create1, pipe2, dup3 and accept4 are implemented here as wrappers: they
+epoll_create1, pipe2, dup3, accept4 and the socket flags are wrappers: they
 call the existing syscall and then apply the flags. That reintroduces exactly
 the race the flag-taking forms were invented to close -- for a few
 instructions the descriptor exists without O_CLOEXEC, so a concurrent fork+exec
 could leak it. That is acceptable for making software run on a single-user
 handheld; it is not a correct implementation, and anything relying on
 close-on-exec atomicity for security should not trust it.
+
+CAVEAT ON epoll_pwait AND ppoll
+
+The point of these calls is to swap the signal mask and wait in one atomic step.
+A wrapper cannot do that, so it does not pretend to: with a mask it returns
+ENOSYS, which is what the kernel returned before and what callers with a
+fallback (libuv, for one) test for. With a NULL mask the call is defined to
+be the same as epoll_wait, so that case is complete, not approximate. The
+kernel has the full versions of both in its source, but only for architectures
+with TIF_RESTORE_SIGMASK, and ARM does not have that yet in 2.6.21.
+
+THE SIGNAL TRAMPOLINE, WHICH IS A BUG FIX AND NOT A NEW CALL
+
+When a program installs a handler without SA_RESTORER, the kernel returns from
+the handler through its own code in the vector page: "mov r7, #nr; swi #nr".
+This kernel has CONFIG_OABI_COMPAT, so it reads the number in the swi
+instruction, and any number that is not 0 means an old-ABI call. Those are
+numbered from 0x900000. Nokia's tree puts the bare EABI number there, so the
+kernel finds no such call, sigreturn never happens, and the program runs on
+into garbage. Mainline has __NR_OABI_SYSCALL_BASE in the same two defines.
+
+glibc always sets SA_RESTORER and brings its own trampoline, so nothing on
+Diablo ever met this. The Go runtime does not set it on ARM: without the fix a
+Go program hangs at its first signal, and the scheduler sends itself one as
+soon as a goroutine runs for 10 ms.
 """
 import os
 import sys
@@ -82,11 +122,16 @@ BACKPORT_C = r'''/*
 #include <linux/net.h>
 #include <linux/socket.h>
 #include <linux/errno.h>
+#include <linux/eventpoll.h>
+#include <linux/poll.h>
+#include <linux/signal.h>
+#include <linux/time.h>
 #include <asm/uaccess.h>
 
 extern void fastcall set_close_on_exec(unsigned int fd, int flag);
 
-static void bp_apply_flags(int fd, int flags)
+/* Also called from net/socket.c. */
+void bp_apply_flags(int fd, int flags)
 {
 	if (flags & O_CLOEXEC)
 		set_close_on_exec(fd, 1);
@@ -112,6 +157,46 @@ asmlinkage long sys_epoll_create1(int flags)
 	if (fd >= 0)
 		bp_apply_flags(fd, flags & O_CLOEXEC);
 	return fd;
+}
+
+asmlinkage long sys_epoll_pwait(int epfd, struct epoll_event __user *events,
+				int maxevents, int timeout,
+				const sigset_t __user *sigmask,
+				size_t sigsetsize)
+{
+	/* The atomic mask swap is not implemented. Say so, rather than wait
+	 * with the wrong mask. */
+	if (sigmask)
+		return -ENOSYS;
+
+	return sys_epoll_wait(epfd, events, maxevents, timeout);
+}
+
+asmlinkage long sys_ppoll(struct pollfd __user *ufds, unsigned int nfds,
+			  struct timespec __user *tsp,
+			  const sigset_t __user *sigmask, size_t sigsetsize)
+{
+	struct timespec ts;
+	long msecs = -1;
+
+	if (sigmask)
+		return -ENOSYS;
+
+	if (tsp) {
+		if (copy_from_user(&ts, tsp, sizeof(ts)))
+			return -EFAULT;
+		if (ts.tv_sec < 0 || ts.tv_nsec < 0 || ts.tv_nsec >= NSEC_PER_SEC)
+			return -EINVAL;
+		/* Round up, so that a short wait does not become a busy loop.
+		 * More than 24 days does not fit, and waits for ever. */
+		if (ts.tv_sec < LONG_MAX / 1000 - 1)
+			msecs = ts.tv_sec * 1000 +
+				(ts.tv_nsec + 999999) / 1000000;
+	}
+
+	/* Mainline also writes the time that is left to *tsp. We do not: the
+	 * C libraries hide that, and Go passes a copy. */
+	return sys_poll(ufds, nfds, msecs);
 }
 
 asmlinkage long sys_dup3(unsigned int oldfd, unsigned int newfd, int flags)
@@ -193,7 +278,9 @@ CALLS = """/* 348 */	CALL(sys_ni_syscall)		/* utimensat */
 /* 366 */	CALL(sys_accept4)
 """
 
-UNISTD = """#define __NR_epoll_create1		(__NR_SYSCALL_BASE+357)
+UNISTD = """#define __NR_ppoll			(__NR_SYSCALL_BASE+336)
+#define __NR_epoll_pwait		(__NR_SYSCALL_BASE+346)
+#define __NR_epoll_create1		(__NR_SYSCALL_BASE+357)
 #define __NR_dup3			(__NR_SYSCALL_BASE+358)
 #define __NR_pipe2			(__NR_SYSCALL_BASE+359)
 #define __NR_accept4			(__NR_SYSCALL_BASE+366)
@@ -279,7 +366,7 @@ def main():
     else:
         with open('fs/backport.c', 'w', encoding='latin-1') as fh:
             fh.write(BACKPORT_C)
-        print('    fs/backport.c: epoll_create1, dup3, pipe2, accept4')
+        print('    fs/backport.c: epoll_create1, epoll_pwait, ppoll, dup3, pipe2, accept4')
 
     ok &= edit('fs/Makefile',
                'obj-y :=\topen.o read_write.o file_table.o super.o \\',
@@ -292,11 +379,110 @@ def main():
                '\t\tCALL(sys_kexec_load)\n' + CALLS,
                'calls.S: entries 348-366', 'sys_epoll_create1')
 
+    # epoll_pwait already has its slot, 346, between getcpu and kexec_load.
+    # Match all three lines, so the edit cannot land on another number.
+    ok &= edit('arch/arm/kernel/calls.S',
+               '/* 345 */\tCALL(sys_getcpu)\n'
+               '\t\tCALL(sys_ni_syscall)\t\t/* eventually epoll_pwait */\n'
+               '\t\tCALL(sys_kexec_load)\n',
+               '/* 345 */\tCALL(sys_getcpu)\n'
+               '\t\tCALL(sys_epoll_pwait)\n'
+               '\t\tCALL(sys_kexec_load)\n',
+               'calls.S: entry 346', 'sys_epoll_pwait')
+
+    ok &= edit('arch/arm/kernel/calls.S',
+               '/* 335 */\tCALL(sys_ni_syscall)\t\t/* eventually pselect6 */\n'
+               '\t\tCALL(sys_ni_syscall)\t\t/* eventually ppoll */\n',
+               '/* 335 */\tCALL(sys_ni_syscall)\t\t/* eventually pselect6 */\n'
+               '\t\tCALL(sys_ppoll)\n',
+               'calls.S: entry 336', 'sys_ppoll')
+
     # 6. The __NR_ numbers userspace calls them by.
     ok &= edit('include/asm-arm/unistd.h',
                '#define __NR_kexec_load',
                UNISTD + '#define __NR_kexec_load',
                'unistd.h: __NR_ numbers', '__NR_epoll_create1')
+
+    # 7. Signal return from the kernel's own trampoline.
+    ok &= edit('arch/arm/kernel/signal.c',
+               '#define SWI_SYS_SIGRETURN\t(0xef000000|(__NR_sigreturn))\n'
+               '#define SWI_SYS_RT_SIGRETURN\t(0xef000000|(__NR_rt_sigreturn))\n',
+               '#define SWI_SYS_SIGRETURN\t(0xef000000|(__NR_sigreturn)|'
+               '(__NR_OABI_SYSCALL_BASE))\n'
+               '#define SWI_SYS_RT_SIGRETURN\t(0xef000000|(__NR_rt_sigreturn)|'
+               '(__NR_OABI_SYSCALL_BASE))\n',
+               'signal.c: sigreturn trampoline', '(__NR_OABI_SYSCALL_BASE)')
+
+    # 8. SOCK_CLOEXEC and SOCK_NONBLOCK, which equal O_CLOEXEC and O_NONBLOCK.
+    #    Any other high bit in the type stays an error, as it was.
+    ok &= edit('net/socket.c',
+               'asmlinkage long sys_socket(int family, int type, int protocol)\n'
+               '{\n'
+               '\tint retval;\n'
+               '\tstruct socket *sock;\n',
+               'extern void bp_apply_flags(int fd, int flags);\n'
+               '#define BP_SOCK_FLAGS\t(O_CLOEXEC | O_NONBLOCK)\n\n'
+               'asmlinkage long sys_socket(int family, int type, int protocol)\n'
+               '{\n'
+               '\tint retval;\n'
+               '\tstruct socket *sock;\n'
+               '\tint flags = type & BP_SOCK_FLAGS;\n\n'
+               '\ttype &= ~BP_SOCK_FLAGS;\n',
+               'socket.c: flags in socket()', 'BP_SOCK_FLAGS')
+    ok &= edit('net/socket.c',
+               '\tretval = sock_map_fd(sock);\n'
+               '\tif (retval < 0)\n'
+               '\t\tgoto out_release;\n\n'
+               'out:\n'
+               '\t/* It may be already another descriptor 8)',
+               '\tretval = sock_map_fd(sock);\n'
+               '\tif (retval < 0)\n'
+               '\t\tgoto out_release;\n'
+               '\tbp_apply_flags(retval, flags);\n\n'
+               'out:\n'
+               '\t/* It may be already another descriptor 8)',
+               'socket.c: apply them', 'bp_apply_flags(retval, flags)')
+    ok &= edit('net/socket.c',
+               '\tint fd1, fd2, err;\n'
+               '\tstruct file *newfile1, *newfile2;\n',
+               '\tint fd1, fd2, err;\n'
+               '\tstruct file *newfile1, *newfile2;\n'
+               '\tint pair_flags = type & BP_SOCK_FLAGS;\n\n'
+               '\ttype &= ~BP_SOCK_FLAGS;\n',
+               'socket.c: flags in socketpair()', 'pair_flags')
+    ok &= edit('net/socket.c',
+               '\tfd_install(fd1, newfile1);\n'
+               '\tfd_install(fd2, newfile2);\n',
+               '\tfd_install(fd1, newfile1);\n'
+               '\tfd_install(fd2, newfile2);\n'
+               '\tbp_apply_flags(fd1, pair_flags);\n'
+               '\tbp_apply_flags(fd2, pair_flags);\n',
+               'socket.c: apply them', 'bp_apply_flags(fd1, pair_flags)')
+
+    # 9. TUNGETIFF, 2.6.27. This driver has no IFF_VNET_HDR, and TUNSETIFF
+    #    ignores the bit, so the answer correctly leaves it out.
+    ok &= edit('include/linux/if_tun.h',
+               "#define TUNSETLINK    _IOW('T', 205, int)\n",
+               "#define TUNSETLINK    _IOW('T', 205, int)\n"
+               "#define TUNGETIFF     _IOR('T', 210, unsigned int)\n",
+               'if_tun.h: TUNGETIFF', 'TUNGETIFF')
+    ok &= edit('drivers/net/tun.c',
+               '\tswitch (cmd) {\n'
+               '\tcase TUNSETNOCSUM:\n',
+               '\tswitch (cmd) {\n'
+               '\tcase TUNGETIFF:\n'
+               '\t\tmemset(&ifr, 0, sizeof(ifr));\n'
+               '\t\tstrcpy(ifr.ifr_name, tun->dev->name);\n'
+               '\t\tifr.ifr_flags = (tun->flags & TUN_TUN_DEV) ? IFF_TUN : IFF_TAP;\n'
+               '\t\tif (tun->flags & TUN_NO_PI)\n'
+               '\t\t\tifr.ifr_flags |= IFF_NO_PI;\n'
+               '\t\tif (tun->flags & TUN_ONE_QUEUE)\n'
+               '\t\t\tifr.ifr_flags |= IFF_ONE_QUEUE;\n'
+               '\t\tif (copy_to_user(argp, &ifr, sizeof(ifr)))\n'
+               '\t\t\treturn -EFAULT;\n'
+               '\t\tbreak;\n\n'
+               '\tcase TUNSETNOCSUM:\n',
+               'tun.c: TUNGETIFF', 'TUNGETIFF')
 
     if not ok:
         sys.exit(1)

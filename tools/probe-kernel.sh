@@ -64,6 +64,12 @@ int main(void) {
         printf("  TUNSETIFF: FAILED (%s)\n", strerror(errno)); return 1;
     }
     printf("  TUNSETIFF: ok -- interface '%s' created\n", ifr.ifr_name);
+    /* 2.6.27, and not in the 2006 headers. wireguard-go needs it. */
+    memset(&ifr, 0, sizeof ifr);
+    if (ioctl(fd, _IOR('T', 210, unsigned int), &ifr) < 0)
+        printf("  TUNGETIFF: ABSENT (%s)\n", strerror(errno));
+    else
+        printf("  TUNGETIFF: ok -- '%s', flags 0x%x\n", ifr.ifr_name, ifr.ifr_flags & 0xffff);
     return 0;
 }
 C
@@ -76,10 +82,14 @@ cat > /tmp/syscall-probe.c <<'C'
 #include <string.h>
 #include <errno.h>
 #include <unistd.h>
+#include <sys/socket.h>
 #include <sys/syscall.h>
 
 /* ARM EABI syscall numbers. */
 #define NR_futex          240
+#define NR_epoll_create   250
+#define NR_ppoll          336   /* 2.6.16, but later on ARM */
+#define NR_epoll_pwait    346   /* 2.6.19, but later on ARM */
 #define NR_eventfd        351   /* 2.6.22 */
 #define NR_epoll_create1  357   /* 2.6.27 */
 #define NR_eventfd2       356   /* 2.6.27 */
@@ -97,6 +107,27 @@ static void report(const char *what, long r, const char *needed_by) {
                                      what, strerror(errno), needed_by);
 }
 
+/* The Go runtime polls with a NULL mask. An empty epoll set and a zero timeout
+   return 0 at once when that works. The second call passes a real mask: our
+   backport must refuse it, because it does not implement the mask. */
+static void probe_epoll_pwait(void) {
+    char ev[16];
+    unsigned long mask[2] = {0, 0};     /* the kernel's sigset_t: 64 bits */
+    long epfd = syscall(NR_epoll_create, 1);
+    long r;
+    if (epfd < 0) { printf("  epoll_pwait        not tested: epoll_create failed (%s)\n", strerror(errno)); return; }
+    errno = 0;
+    report("epoll_pwait NULL",
+           syscall(NR_epoll_pwait, epfd, ev, 1, 0, NULL, 8), "Go netpoll");
+    errno = 0;
+    r = syscall(NR_epoll_pwait, epfd, ev, 1, 0, mask, 8);
+    printf("  epoll_pwait mask   %s\n", r >= 0 ? "accepted"
+           : errno == ENOSYS ? "refused (ENOSYS), as our backport intends" : strerror(errno));
+    close(epfd);
+    /* No descriptors and a zero timeout: 0 at once when it works. */
+    errno = 0; report("ppoll NULL", syscall(NR_ppoll, NULL, 0, &mask, NULL, 8), "wireguard-go");
+}
+
 int main(void) {
     int word = 1;
     /* FUTEX_WAIT with a mismatched value returns EAGAIN when supported, so it
@@ -109,10 +140,14 @@ int main(void) {
            syscall(NR_futex, &word, FUTEX_WAIT | FUTEX_PRIVATE_FLAG, 999, NULL, NULL, 0),
            "Go runtime locks");
     errno = 0; report("eventfd",       syscall(NR_eventfd, 0),        "-");
-    errno = 0; report("eventfd2",      syscall(NR_eventfd2, 0, 0),    "Go netpollBreak");
+    errno = 0; report("eventfd2",      syscall(NR_eventfd2, 0, 0),    "Go 1.23+ netpoll");
     errno = 0; report("epoll_create1", syscall(NR_epoll_create1, 0),  "Go + Node netpoll");
-    errno = 0; report("pipe2",         syscall(NR_pipe2, (int[2]){0,0}, 0), "Node, libuv");
+    probe_epoll_pwait();
+    errno = 0; report("pipe2",         syscall(NR_pipe2, (int[2]){0,0}, 0), "Go, Node, libuv");
     errno = 0; report("accept4",       syscall(NR_accept4, -1, 0, 0, 0),    "Go, libuv");
+    /* EINVAL, not ENOSYS, is what a kernel without the flags answers. */
+    printf("  %-18s %s   (Go netlink)\n", "SOCK_CLOEXEC",
+           socket(AF_INET, SOCK_DGRAM | 02000000, 0) >= 0 ? "present         " : "ABSENT          ");
     errno = 0; report("getrandom",     syscall(NR_getrandom, &word, 1, 0),  "Go, Rust, Node");
     return 0;
 }
