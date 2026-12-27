@@ -12,9 +12,10 @@ not replace the libraries of the tablet.
 
 ## Install
 
-The package repository is **http://maemo.72.cl**. It has the packages below,
-the [maemo-react](https://github.com/mitoyarzun/maemo-react) runtime, and
-Tocata. As root on the tablet:
+The package repository is **http://maemo.72.cl**. It has Tocata, SSH, NetSurf,
+the [maemo-react](https://github.com/mitoyarzun/maemo-react) runtime, TLS and
+the kernel. The Application manager lists Tocata, SSH and NetSurf. To install
+from a terminal, as root on the tablet:
 
 ```sh
 echo 'deb http://maemo.72.cl diablo user' > /etc/apt/sources.list.d/maemo-72-cl.list
@@ -28,7 +29,8 @@ not trust the network, download the package on a computer from the
 [releases](https://github.com/mitoyarzun/n810-modern/releases). Copy it to the
 tablet and run `dpkg -i n810-modern-tls_1.1_armel.deb`.
 
-After `n810-modern-tls`, you can also get the packages over verified HTTPS:
+After `n810-modern-tls`, you can also get the n810-modern packages over
+verified HTTPS:
 
 ```sh
 n810-modern-update                           # show what is available
@@ -41,7 +43,9 @@ n810-modern-update install n810-modern-ssh
 | `n810-modern-ssh` | OpenSSH 10.5 server and client |
 | `n810-modern-netsurf` | NetSurf 3.11 web browser with TLS 1.3 |
 | `n810-modern-kernel` | 2.6.21 kernel with more system calls. The install does not flash it |
-| `n810-modern-tls-dev` | Headers and libraries for a compiler |
+
+`n810-modern-tls-dev` has the headers for a compiler. It comes only from the
+[GitHub release](https://github.com/mitoyarzun/n810-modern/releases/tag/v1.2).
 
 **Do not flash `n810-modern-kernel` on Diablo-Turbo.** It needs
 [a different kernel](INSTALL.md#diablo-turbo-needs-a-different-kernel).
