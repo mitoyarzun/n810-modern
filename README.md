@@ -12,14 +12,14 @@ not replace the libraries of the tablet.
 
 ## Install
 
-The package repository is **http://maemo.72.cl**. It has `n810-modern-tls`,
+The package repository is **http://maemo.72.cl**. It has the packages below,
 the [maemo-react](https://github.com/mitoyarzun/maemo-react) runtime, and
 Tocata. As root on the tablet:
 
 ```sh
 echo 'deb http://maemo.72.cl diablo user' > /etc/apt/sources.list.d/maemo-72-cl.list
 apt-get update
-apt-get install n810-modern-tls
+apt-get install n810-modern-tls n810-modern-ssh
 ```
 
 The repository uses plain HTTP and has no signature, because a stock tablet
@@ -28,8 +28,7 @@ not trust the network, download the package on a computer from the
 [releases](https://github.com/mitoyarzun/n810-modern/releases). Copy it to the
 tablet and run `dpkg -i n810-modern-tls_1.1_armel.deb`.
 
-The other packages are not in `maemo.72.cl`. After `n810-modern-tls`, get them
-over verified HTTPS:
+After `n810-modern-tls`, you can also get the packages over verified HTTPS:
 
 ```sh
 n810-modern-update                           # show what is available

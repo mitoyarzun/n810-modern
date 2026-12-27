@@ -19,8 +19,8 @@ store, and the rest is one command.
 
 **`apt` cannot read this index.** The transport methods of apt link against
 the system OpenSSL 0.9.8, so apt cannot reach an HTTPS host. The apt repository
-at `http://maemo.72.cl` uses plain HTTP for that reason. It has
-`n810-modern-tls`, but not the other packages of n810-modern.
+at `http://maemo.72.cl` uses plain HTTP for that reason. It has the same
+packages, but no signature.
 
 Authenticity comes from the TLS connection: certificates are verified against
 the shipped CA store, so there is no GPG keyring to manage and no 2008-era
