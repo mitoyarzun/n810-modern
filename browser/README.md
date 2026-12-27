@@ -27,6 +27,7 @@ node browser/smoke.mjs                            # the test, with Playwright
 
 Any static web host can serve `web/`. QEMU needs shared memory, which needs two
 HTTP headers. If the host does not send them, `isolation.js` adds them.
+`wrangler.jsonc` puts it on Cloudflare, at https://n810.72.cl.
 
 `?boot` starts Linux in the page instead, which takes about half a minute.
 `?append=app=<name>` does the same with another app of the image, and

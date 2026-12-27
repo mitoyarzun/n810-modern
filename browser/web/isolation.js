@@ -14,6 +14,9 @@ if (typeof document === 'undefined') {
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     }));
   });
+} else if (!window.isSecureContext && location.protocol === 'http:') {
+  window.isolating = new Promise(() => {});
+  location.protocol = 'https:'; // shared memory needs it too
 } else if (!window.crossOriginIsolated && window.isSecureContext && 'serviceWorker' in navigator) {
   window.isolating = navigator.serviceWorker.register('isolation.js')
     .then(() => navigator.serviceWorker.ready)

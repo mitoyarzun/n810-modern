@@ -1,0 +1,9 @@
+// Puts web/ online, on Cloudflare: npx wrangler deploy --config browser/wrangler.jsonc
+{
+  "name": "n810-emulator",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./web" },
+  "routes": [{ "pattern": "n810.72.cl", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}
