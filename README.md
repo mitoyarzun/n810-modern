@@ -12,30 +12,21 @@ not replace the libraries of the tablet.
 
 ## Install
 
-The package repository is **http://maemo.72.cl**. It has Tocata, SSH, NetSurf,
-the [maemo-react](https://github.com/mitoyarzun/maemo-react) runtime, TLS and
-the kernel. The Application manager lists Tocata, SSH and NetSurf. To install
-from a terminal, as root on the tablet:
+On the tablet, in the Application manager:
 
-```sh
-echo 'deb http://maemo.72.cl diablo user' > /etc/apt/sources.list.d/maemo-72-cl.list
-apt-get update
-apt-get install n810-modern-tls n810-modern-ssh
-```
+1. Open **Tools > Application catalogue** in the menu and tap **New**.
+2. Type a name and the web address **http://maemo.72.cl**. Leave the other
+   fields as they are.
+3. Install SSH or NetSurf from **Browse installable applications**. TLS comes
+   with them. The list also has Tocata, a music remote made with
+   [maemo-react](https://github.com/mitoyarzun/maemo-react).
 
-The repository uses plain HTTP and has no signature, because a stock tablet
-cannot use modern HTTPS. Thus `apt` cannot prove who made a package. If you do
-not trust the network, download the package on a computer from the
-[releases](https://github.com/mitoyarzun/n810-modern/releases). Copy it to the
-tablet and run `dpkg -i n810-modern-tls_1.1_armel.deb`.
-
-After `n810-modern-tls`, you can also get the n810-modern packages over
-verified HTTPS:
-
-```sh
-n810-modern-update                           # show what is available
-n810-modern-update install n810-modern-ssh
-```
+A stock tablet cannot use modern HTTPS, so this address is plain HTTP, and the
+packages have no signature. If you do not trust your network,
+copy the packages from the
+[releases](https://github.com/mitoyarzun/n810-modern/releases) with a computer.
+[INSTALL.md](INSTALL.md) has that way, the terminal commands, the SSH setup and
+the kernel.
 
 | Package | Contents |
 | --- | --- |
@@ -49,8 +40,6 @@ n810-modern-update install n810-modern-ssh
 
 **Do not flash `n810-modern-kernel` on Diablo-Turbo.** It needs
 [a different kernel](INSTALL.md#diablo-turbo-needs-a-different-kernel).
-
-[INSTALL.md](INSTALL.md) has the SSH setup, NetSurf and the kernel.
 
 ## Use it
 

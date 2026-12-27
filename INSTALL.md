@@ -3,6 +3,20 @@
 [README.md](README.md) has the first install. This page has the details of
 each package.
 
+## In a terminal
+
+As root on the tablet:
+
+```sh
+echo 'deb http://maemo.72.cl diablo user' > /etc/apt/sources.list.d/maemo-72-cl.list
+apt-get update
+apt-get install n810-modern-tls n810-modern-ssh
+```
+
+Or copy a package from the
+[releases](https://github.com/mitoyarzun/n810-modern/releases) to the tablet,
+by memory card or USB, and run `dpkg -i n810-modern-tls_1.1_armel.deb`.
+
 ## After the first one, it updates itself
 
 `n810-modern-tls` also installs `n810-modern-update`, which fetches everything

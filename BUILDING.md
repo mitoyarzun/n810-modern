@@ -256,6 +256,8 @@ mk-kernel-2628.sh       rebase Nokia's Diablo patches onto vanilla 2.6.28
 mk-debs.sh              package the build as installable .deb files
 deb-smoke.sh            install those packages on the device's own dpkg
 mk-pages-repo.sh        build the static tree GitHub Pages serves
+mk-apt-repo.sh          an apt repository and a memory card for the Application manager
+upload-apt-repo.sh      put that repository in a Cloudflare R2 bucket
 update-smoke.sh         fetch and verify a package with the device's own curl
 emulator-gui-build.sh   build an image that reaches the desktop
 emulator-gui.sh         boot that, over VNC

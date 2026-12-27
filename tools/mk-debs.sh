@@ -52,6 +52,8 @@ build_deb() {
   local root="$1" name="$2"
   chmod -R go-w "$root"
   find "$root" -type d -exec chmod 755 {} +
+  # The Application manager shows this as the memory that the package needs.
+  sed -i "s/^Architecture: .*/&\nInstalled-Size: $(du -sk --exclude=DEBIAN "$root" | cut -f1)/" "$root/DEBIAN/control"
   # -Zgzip: see the note at the top. Diablo's dpkg cannot read anything else.
   dpkg-deb -Zgzip --build "$root" "$DIST" > /dev/null
   local f
@@ -61,13 +63,20 @@ build_deb() {
 
 control() {
   local root="$1" name="$2" depends="$3" desc="$4" long="$5"
+  # The Application manager lists only packages with a "user/..." section.
+  # The others are installed as dependencies, or with apt and dpkg.
+  local section=net
+  case "$name" in
+    n810-modern-ssh) section=user/tools ;;
+    n810-modern-netsurf) section=user/communication ;;
+  esac
   mkdir -p "$root/DEBIAN"
   {
     echo "Package: $name"
     echo "Version: $VERSION"
     echo "Architecture: armel"
     echo "Maintainer: $MAINTAINER"
-    echo "Section: net"
+    echo "Section: $section"
     echo "Priority: optional"
     [ -n "$depends" ] && echo "Depends: $depends"
     echo "Description: $desc"
