@@ -45,30 +45,30 @@ try {
     await page.mouse.click(box.x + x * box.width / 800, box.y + y * box.height / 480, { delay: 60 });
   };
 
-  await until('the first screen', async () => near(await pixel(690, 375), [41, 57, 82]) && await orange(100, 80));
+  await until('the first screen', async () => near(await pixel(690, 375), [41, 57, 82]) && await orange(30, 15));
   const drawn = await page.evaluate(() => performance.now() / 1000);
   const timing = await page.evaluate(() => window.emulatorTiming);
   console.log('seconds after the page opened:', JSON.stringify({ ...timing, drawn }, (_, v) => typeof v === 'number' ? Math.round(v * 10) / 10 : v));
   await save('now.png');
   await page.screenshot({ path: path.join(out, 'page.png') });
 
-  const title = await area(404, 124, 380, 24);
+  const title = await area(424, 64, 360, 24);
   await tap(733, 391);
-  console.log(`Next: a new title after ${await until('Next', async () => await area(404, 124, 380, 24) !== title)} ms`);
+  console.log(`Next: a new title after ${await until('Next', async () => await area(424, 64, 360, 24) !== title)} ms`);
   await save('next.png');
-  for (const [name, x] of [['Search', 320], ['Queue', 453], ['Devices', 590]]) {
-    await tap(x, 91);
-    console.log(`${name}: the tab is orange after ${await until(name, () => orange(x - 40, 75))} ms`);
+  for (const [name, x] of [['Search', 270], ['Queue', 423], ['Devices', 580]]) {
+    await tap(x, 31);
+    console.log(`${name}: the tab is orange after ${await until(name, () => orange(x - 40, 15))} ms`);
     await save(`${name.toLowerCase()}.png`);
   }
-  await tap(320, 91);
-  await until('Search', () => orange(280, 75));
+  await tap(270, 31);
+  await until('Search', () => orange(230, 15));
   await page.waitForTimeout(1500);
-  const cursor = () => area(92, 130, 14, 36);
+  const cursor = () => area(12, 70, 14, 36);
   const empty = await cursor();
-  await tap(300, 150);
+  await tap(300, 88);
   console.log(`Text field: the cursor shows after ${await until('Cursor', async () => await cursor() !== empty)} ms`);
-  const text = () => area(108, 130, 200, 36);
+  const text = () => area(28, 70, 200, 36);
   const before = await text();
   await page.keyboard.type('Luz 2?', { delay: 100 });
   console.log(`Keyboard: the text shows after ${await until('Keyboard', async () => await text() !== before)} ms`);

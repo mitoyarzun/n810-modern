@@ -6,7 +6,11 @@ h1 { margin: 0; font-size: 1.5rem; }
 header p { margin: 4px 0 20px; color: var(--faded); max-width: 65ch; }
 .tablet { background: #0c111b; border-radius: 20px; padding: 20px; }
 .screen { position: relative; aspect-ratio: 800 / 480; background: #000; overflow: hidden; }
-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+canvas {
+  display: block; width: 100%; height: 100%; touch-action: none;
+  /* A circle, like the tip of a finger. */
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28'%3E%3Ccircle cx='14' cy='14' r='11' fill='%23fff' fill-opacity='.3' stroke='%23000' stroke-opacity='.6' stroke-width='4'/%3E%3Ccircle cx='14' cy='14' r='11' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E") 14 14, pointer;
+}
 canvas:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
 #cover { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center; padding: 16px; background: #000; }
 #cover[hidden] { display: none; }

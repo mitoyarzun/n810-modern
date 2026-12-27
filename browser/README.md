@@ -46,8 +46,8 @@ with the files on the same machine, so without the time of the download:
 | Tap on a tab, until it is orange | 0.1 to 0.3 s |
 | Next track, until its title shows | 2.1 to 2.2 s |
 
-In 4 of about 320 tries, text typed after a tap on the search field did not show. The
-cause is not known; it did not happen in the last 230.
+In 5 of about 400 tries, text typed after a tap on the search field did not
+show. The cause is not known.
 
 Not tested: Firefox, Safari, a real phone, and other computers. These times say
 nothing about the speed of a real N810.
@@ -56,8 +56,8 @@ nothing about the speed of a real N810.
 
 - There is no sound, no network and no saved data.
 - The text is in DejaVu Sans, because Nokia's font is not free.
-- A plain strip is in the place of the task navigator, so that the app has the
-  720 pixels that it has on a tablet.
+- The app starts in full screen. Without it, a plain strip is in the place of
+  the task navigator, so that the app has the 720 pixels that it has on a tablet.
 - `system/init` starts only the X server, the window manager and the app.
 
 ## What the patch for QEMU does

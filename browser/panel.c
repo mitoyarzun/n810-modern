@@ -32,6 +32,7 @@ struct key_event {
     int value;
 };
 #define EV_KEY 1
+#define KEY_F6 64  /* the full screen key */
 #define KEY_FN 464 /* X has no such keycode: Nokia's layout has Fn at 208 + 8 */
 
 /* X11/extensions/XTest.h, which few computers have. */
@@ -123,6 +124,12 @@ static int run(void)
             if (!shown && event.type == PropertyNotify && event.xproperty.atom == list &&
                 count_windows(display, list) > 1) {
                 shown = 1;
+                /* The application starts in full screen. It has the focus a
+                 * moment after it is in the list. */
+                usleep(1000000);
+                XTestFakeKeyEvent(display, KEY_F6 + 8, True, CurrentTime);
+                XTestFakeKeyEvent(display, KEY_F6 + 8, False, CurrentTime);
+                XFlush(display);
                 say("@app\n");
             }
         }
