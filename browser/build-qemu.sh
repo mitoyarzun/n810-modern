@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build QEMU's N810 machine for the browser, into web/.
+# Build QEMU's N810 machine for the browser, into web/, and for this computer,
+# for save-state.py.
 #
 #   browser/build-qemu.sh [work-dir]     # default build/browser-qemu
 #
@@ -10,7 +11,7 @@
 # Needs Emscripten 3.1.50 (EMSDK=its folder, for example copied out of the
 # Docker image emscripten/emsdk:3.1.50), and on Debian or Ubuntu:
 #   apt-get install git curl python3-venv ninja-build pkg-config autoconf \
-#     automake libtool libltdl-dev texinfo libglib2.0-dev-bin flex bison
+#     automake libtool libltdl-dev texinfo libglib2.0-dev libpixman-1-dev flex bison
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -52,7 +53,7 @@ logged() { # the function of a step; a finished library is not built again
   local status=$?
   set -e
   [ $status = 0 ] || { tail -30 "$WORK/logs/$1.log"; echo "$1 failed"; exit 1; }
-  [ "$1" = qemu ] || touch "$WORK/logs/$1.done"
+  [ "$1" = qemu ] || [ "$1" = native ] || touch "$WORK/logs/$1.done"
 }
 
 echo "==> Fetching the sources"
@@ -68,7 +69,7 @@ tarball pixman ea1480efada2fd948bc75366f7c349e1c96d3297d09a3fe62626e38e234a625e 
 checkout qemu 0ef7b4e2814b231705d8371dd7997f5b72e70baf https://github.com/ktock/qemu-wasm
 checkout qemu/subprojects/dtc b6910bec11614980a21e46fbccc35934b671bd81 https://gitlab.com/qemu-project/dtc.git
 checkout qemu/subprojects/keycodemapdb f5772a62ec52591ff6870b7e8ef32482371f22c6 https://gitlab.com/qemu-project/keycodemapdb.git
-git -C qemu checkout -q . && rm -f qemu/ui/browser.c qemu/configs/devices/arm-softmmu/n810.mak
+git -C qemu checkout -q . && git -C qemu clean -qf ui configs system include
 git -C qemu apply "$HERE/qemu-n810.patch"
 
 export CFLAGS="$FLAGS" CXXFLAGS="$FLAGS" LDFLAGS="-L$TARGET/lib -O2"
@@ -139,7 +140,15 @@ qemu() {
     --extra-ldflags="-sEXPORTED_RUNTIME_METHODS=getTempRet0,setTempRet0,addFunction,removeFunction,TTY,FS,ccall"
   ninja -j"$JOBS" qemu-system-arm
 }
-for step in zlib libffi pcre2 pixman libresolv glib qemu; do
+native() ( # the same source, for this computer
+  unset CFLAGS CXXFLAGS LDFLAGS CPATH PKG_CONFIG_LIBDIR PKG_CONFIG_PATH
+  rm -rf "$WORK/native" && mkdir "$WORK/native" && cd "$WORK/native"
+  ../src/qemu/configure --target-list=arm-softmmu --without-default-features --without-default-devices \
+    --with-devices-arm=n810 --enable-system --enable-tcg --enable-pixman --with-coroutine=ucontext \
+    --disable-werror --python="$WORK/venv/bin/python3"
+  ninja -j"$JOBS" qemu-system-arm
+)
+for step in zlib libffi pcre2 pixman libresolv glib qemu native; do
   ( cd "$WORK/src"; logged "$step" )
 done
 

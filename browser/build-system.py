@@ -6,9 +6,9 @@
 It takes only open-source files: the packages in system.manifest, which it
 downloads, the packages on the command line, and two programs out of the
 firmware (see FIRMWARE). An initramfs is one download and needs no flash.
-It also writes web/zImage.gz, and web/sizes.json for the progress bar.
+It also writes web/zImage.gz.
 """
-import argparse, gzip, hashlib, json, os, re, shutil, stat, subprocess, sys, tempfile, urllib.request
+import argparse, gzip, hashlib, os, re, shutil, stat, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -242,10 +242,6 @@ def main():
         out = args.out / 'system.cpio.gz'
         out.write_bytes(gzip.compress(image, 9, mtime=0))
         (args.out / 'zImage.gz').write_bytes(gzip.compress(args.kernel.read_bytes(), 9, mtime=0))
-        names = ['qemu-system-arm.wasm.gz', 'zImage.gz', 'system.cpio.gz']
-        if not (args.out / names[0]).exists():
-            sys.exit('run build-qemu.sh first, and then this again')
-        (args.out / 'sizes.json').write_text(json.dumps({name: (args.out / name).stat().st_size for name in names}) + '\n')
         print(f'{out}: {len(image) / 1e6:.1f} MB, {out.stat().st_size / 1e6:.1f} MB compressed')
 
 

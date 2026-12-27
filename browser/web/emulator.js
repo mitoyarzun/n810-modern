@@ -156,7 +156,9 @@
     await window.isolating;
     if (!window.crossOriginIsolated) throw new Error('This browser does not allow shared memory here.');
     const sizes = await (await fetch('sizes.json')).json();
-    const files = ['qemu-system-arm.wasm.gz', 'zImage.gz', 'system.cpio.gz'];
+    // The saved state has Tocata ready on the screen. ?boot starts Linux instead.
+    const boot = query.has('boot') || query.has('append');
+    const files = ['qemu-system-arm.wasm.gz', ...(boot ? ['zImage.gz', 'system.cpio.gz'] : ['tocata.state.gz'])];
     const total = files.reduce((sum, name) => sum + sizes[name], 0);
     let bytes = 0;
     const onBytes = (count) => {
@@ -164,23 +166,31 @@
       progress.value = Math.min(1, bytes / total);
       say(`Downloading… ${(bytes / 1e6).toFixed(1)} of ${(total / 1e6).toFixed(1)} MB`);
     };
-    const [wasm, kernel, system] = await Promise.all(files.map((name) => download(name, onBytes)));
+    const [wasm, ...images] = await Promise.all(files.map((name) => download(name, onBytes)));
     mark('downloaded');
-    say('Starting the kernel…');
+    say(boot ? 'Starting the kernel…' : 'Waking up the tablet…');
     progress.removeAttribute('value');
 
     window.Module = {
       wasmBinary: wasm,
       mainScriptUrlOrBlob: 'qemu-system-arm.js',
       arguments: [
-        '-M', 'n810', '-m', '128', '-accel', 'tcg,tb-size=100',
-        '-kernel', '/zImage', '-initrd', '/system.cpio',
-        '-append', `console=ttyS0,115200n8 quiet ${query.get('append') ?? ''}`,
+        '-m', '128', '-accel', 'tcg,tb-size=100',
+        ...(boot ? ['-M', 'n810', '-kernel', '/zImage', '-initrd', '/system.cpio',
+          '-append', `console=ttyS0,115200n8 quiet ${query.get('append') ?? ''}`]
+          // QEMU wants a kernel, and the saved memory replaces it.
+          : ['-M', 'n810,load-state=/state', '-kernel', '/nothing']),
         '-serial', 'file:/dev/stdout', '-monitor', 'none', '-display', 'browser', '-no-reboot',
       ],
       preRun: [() => {
-        Module.FS.writeFile('/zImage', kernel);
-        Module.FS.writeFile('/system.cpio', system);
+        if (boot) {
+          Module.FS.writeFile('/zImage', images[0]);
+          Module.FS.writeFile('/system.cpio', images[1]);
+        } else {
+          Module.FS.writeFile('/state', images[0], { canOwn: true });
+          Module.FS.writeFile('/nothing', new Uint8Array(4096));
+        }
+        images.length = 0;
       }],
       onRuntimeInitialized: () => { mark('qemu'); connectScreen(Module); connectInput(Module); },
       onAbort: () => { cover.hidden = false; say('The emulator stopped. Reload the page to start again.'); },

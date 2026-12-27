@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Start the tablet on this computer and save it when the app is ready.
+
+    save-state.py [--qemu build/browser-qemu/native/qemu-system-arm] [--settle SECONDS]
+
+It needs web/zImage.gz and web/system.cpio.gz from build-system.py, and the
+native QEMU that build-qemu.sh makes from the same source as the browser's.
+It writes web/tocata.state.gz, and web/sizes.json for the progress bar.
+"""
+import argparse, gzip, json, socket, subprocess, sys, tempfile, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+WEB = HERE / 'web'
+FILES = ['qemu-system-arm.wasm.gz', 'tocata.state.gz', 'zImage.gz', 'system.cpio.gz']
+
+
+def ask(connection, command):
+    """Send one QMP command and wait for its answer."""
+    connection.write(json.dumps({'execute': command}) + '\n')
+    connection.flush()
+    for line in connection:
+        answer = json.loads(line)
+        if 'error' in answer:
+            sys.exit(f'{command}: {answer["error"]["desc"]}')
+        if 'return' in answer:
+            return
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--qemu', type=Path, default=HERE.parent / 'build/browser-qemu/native/qemu-system-arm')
+    parser.add_argument('--settle', type=int, default=10, help='seconds from the start of the app until it is complete')
+    args = parser.parse_args()
+
+    with tempfile.TemporaryDirectory() as temporary:
+        folder = Path(temporary)
+        for name in ['zImage', 'system.cpio']:
+            (folder / name).write_bytes(gzip.decompress((WEB / f'{name}.gz').read_bytes()))
+        serial = folder / 'serial.log'
+        qemu = subprocess.Popen([
+            args.qemu, '-M', f'n810,save-state={folder}/state', '-m', '128', '-accel', 'tcg',
+            '-kernel', folder / 'zImage', '-initrd', folder / 'system.cpio',
+            '-append', f'console=ttyS0,115200n8 quiet settle={args.settle}',
+            '-serial', f'file:{serial}', '-display', 'none', '-no-reboot',
+            '-qmp', f'unix:{folder}/qmp,server,nowait'])
+        end = time.monotonic() + 60 + args.settle
+        while '@ready' not in (serial.read_text(errors='replace') if serial.exists() else ''):
+            if qemu.poll() is not None or time.monotonic() > end:
+                qemu.kill()
+                sys.exit('the tablet did not get ready:\n' + (serial.read_text(errors='replace') if serial.exists() else ''))
+            time.sleep(0.2)
+        with socket.socket(socket.AF_UNIX) as control:
+            control.connect(str(folder / 'qmp'))
+            with control.makefile('rw') as connection:
+                connection.readline()
+                ask(connection, 'qmp_capabilities')
+                ask(connection, 'stop')  # this writes the file
+                ask(connection, 'quit')
+        qemu.wait(30)
+        state = (folder / 'state').read_bytes()
+
+    out = WEB / 'tocata.state.gz'
+    out.write_bytes(gzip.compress(state, 9, mtime=0))
+    (WEB / 'sizes.json').write_text(json.dumps({name: (WEB / name).stat().st_size for name in FILES}) + '\n')
+    print(f'{out}: {len(state) / 1e6:.1f} MB, {out.stat().st_size / 1e6:.1f} MB compressed')
+
+
+if __name__ == '__main__':
+    main()

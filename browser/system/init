@@ -15,11 +15,12 @@ export LD_LIBRARY_PATH=/opt/n810-modern/lib LANG=C
 echo "@init"
 
 # Kernel parameters: app=<name> and args=<a,b> select the application.
-app=tocata args=--demo
+app=tocata args=--demo settle=
 for word in $($b cat /proc/cmdline); do
   case $word in
     app=*) app=${word#app=} args= ;;
     args=*) args=$(echo "${word#args=}" | $b tr , ' ') ;;
+    settle=*) settle=${word#settle=} ;;
     shell) exec $b sh </dev/ttyS0 >/dev/ttyS0 2>&1 ;;
   esac
 done
@@ -28,6 +29,22 @@ done
 Xomap -mouse tslib -nozap -dpi 96 -br -nolisten tcp >/tmp/x.log 2>&1 &
 panel # it returns when X is ready, and starts the window manager
 xkbcomp -w 0 /etc/n810.xkm :0 >/dev/null 2>&1 &
+
+# For a saved state: when the application is complete, fill the free memory
+# with zeros, because old data there would only make the file larger.
+if [ "$settle" ]; then
+  (
+    $b sleep $settle
+    echo 3 >/proc/sys/vm/drop_caches
+    free=$($b sed -n 's/^MemFree: *\([0-9]*\) kB/\1/p' /proc/meminfo)
+    $b mount -t tmpfs -o size=100% tmpfs /root
+    $b dd if=/dev/zero of=/root/zeros bs=1024 count=$((free - 3072)) 2>/dev/null
+    $b rm /root/zeros
+    $b umount /root
+    $b sleep 1
+    echo "@ready"
+  ) &
+fi
 
 apps=/opt/n810-modern/share/maemo-react/apps
 while :; do

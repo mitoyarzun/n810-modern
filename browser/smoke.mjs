@@ -64,11 +64,14 @@ try {
   await tap(320, 91);
   await until('Search', () => orange(280, 75));
   await page.waitForTimeout(1500);
+  const cursor = () => area(92, 130, 14, 36);
+  const empty = await cursor();
   await tap(300, 150);
-  await page.waitForTimeout(500);
-  const before = await area(100, 125, 300, 50);
+  console.log(`Text field: the cursor shows after ${await until('Cursor', async () => await cursor() !== empty)} ms`);
+  const text = () => area(108, 130, 200, 36);
+  const before = await text();
   await page.keyboard.type('Luz 2?', { delay: 100 });
-  console.log(`Keyboard: the text shows after ${await until('Keyboard', async () => await area(100, 125, 300, 50) !== before)} ms`);
+  console.log(`Keyboard: the text shows after ${await until('Keyboard', async () => await text() !== before)} ms`);
   await page.keyboard.press('Enter');
   await save('typed.png');
 } catch (error) {

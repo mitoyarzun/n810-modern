@@ -6,10 +6,18 @@ index 0000000..d737e24
 @@ -0,0 +1 @@
 +CONFIG_NSERIES=y
 diff --git a/hw/arm/nseries.c b/hw/arm/nseries.c
-index 35aff46..a08365b 100644
+index 35aff46..5d87a2b 100644
 --- a/hw/arm/nseries.c
 +++ b/hw/arm/nseries.c
-@@ -177,17 +177,23 @@ static void n8x0_nand_setup(struct n800_s *s)
+@@ -27,6 +27,7 @@
+ #include "qemu/hw-version.h"
+ #include "sysemu/reset.h"
+ #include "sysemu/runstate.h"
++#include "sysemu/saved-state.h"
+ #include "sysemu/sysemu.h"
+ #include "hw/arm/omap.h"
+ #include "hw/arm/boot.h"
+@@ -177,17 +178,23 @@ static void n8x0_nand_setup(struct n800_s *s)
      char *otp_region;
      DriveInfo *dinfo;
  
@@ -38,6 +46,36 @@ index 35aff46..a08365b 100644
      sysbus_realize_and_unref(SYS_BUS_DEVICE(s->nand), &error_fatal);
      sysbus_connect_irq(SYS_BUS_DEVICE(s->nand), 0,
                         qdev_get_gpio_in(s->mpu->gpio, N8X0_ONENAND_GPIO));
+@@ -1442,6 +1449,16 @@ static const TypeInfo n800_type = {
+     .class_init = n800_class_init,
+ };
+ 
++static void n810_set_save_state(Object *obj, const char *value, Error **errp)
++{
++    saved_state_record(value);
++}
++
++static void n810_set_load_state(Object *obj, const char *value, Error **errp)
++{
++    saved_state_load(value);
++}
++
+ static void n810_class_init(ObjectClass *oc, void *data)
+ {
+     MachineClass *mc = MACHINE_CLASS(oc);
+@@ -1456,6 +1473,12 @@ static void n810_class_init(ObjectClass *oc, void *data)
+     mc->default_ram_id = "omap2.dram";
+ 
+     machine_add_audiodev_property(mc);
++    object_class_property_add_str(oc, "save-state", NULL, n810_set_save_state);
++    object_class_property_set_description(oc, "save-state",
++        "Record from the start, and write this file when the machine stops");
++    object_class_property_add_str(oc, "load-state", NULL, n810_set_load_state);
++    object_class_property_set_description(oc, "load-state",
++        "Start from this file, which save-state wrote");
+ }
+ 
+ static const TypeInfo n810_type = {
 diff --git a/hw/input/lm832x.c b/hw/input/lm832x.c
 index 19a646d..bbc4f09 100644
 --- a/hw/input/lm832x.c
@@ -59,10 +97,44 @@ index 19a646d..bbc4f09 100644
          lm_kbd_error(s, ERR_FIFOOVR);
          return;
 diff --git a/hw/input/tsc2005.c b/hw/input/tsc2005.c
-index db2b80e..16375a2 100644
+index db2b80e..9032d43 100644
 --- a/hw/input/tsc2005.c
 +++ b/hw/input/tsc2005.c
-@@ -413,6 +413,15 @@ static void tsc2005_timer_tick(void *opaque)
+@@ -60,8 +60,17 @@ typedef struct {
+     uint16_t aux_thr[2];
+ 
+     int32_t tr[8];
++
++    uint8_t samples;	/* Read since the pen came down, up to MIN_SAMPLES */
++    bool release;	/* The pen is up, but the guest has not seen it down */
+ } TSC2005State;
+ 
++/*
++ * A busy guest can miss a short tap, because it reads the first sample when
++ * the pen is up again. So the pen stays down for this number of samples.
++ */
++#define MIN_SAMPLES 8
++
+ enum {
+     TSC_MODE_XYZ_SCAN	= 0x0,
+     TSC_MODE_XY_SCAN,
+@@ -133,8 +142,14 @@ static uint16_t tsc2005_read(TSC2005State *s, int reg)
+                 (s->noise & 3);
+     case 0x3:	/* Z2 */
+         s->dav &= 0xefff;
+-        return TSC_CUT_RESOLUTION(Z2_TRANSFORM(s), s->precision) |
++        ret = TSC_CUT_RESOLUTION(Z2_TRANSFORM(s), s->precision) |
+                 (s->noise & 3);
++        if (s->pressure && s->samples < MIN_SAMPLES &&
++            ++s->samples == MIN_SAMPLES && s->release) {
++            s->release = false;
++            s->pressure = false;
++        }
++        return ret;
+ 
+     case 0x4:	/* AUX */
+         s->dav &= ~mode_regs[TSC_MODE_AUX];
+@@ -413,6 +428,15 @@ static void tsc2005_timer_tick(void *opaque)
          return;
  
      s->busy = false;
@@ -78,6 +150,87 @@ index db2b80e..16375a2 100644
      s->dav |= mode_regs[s->function];
      s->function = -1;
      tsc2005_pin_update(s);
+@@ -427,6 +451,13 @@ static void tsc2005_touchscreen_event(void *opaque,
+     if (buttons_state) {
+         s->x = x;
+         s->y = y;
++        s->release = false;
++        if (!p) {
++            s->samples = 0;
++        }
++    } else if (p && s->samples < MIN_SAMPLES) {
++        s->release = true;
++        return;
+     }
+     s->pressure = !!buttons_state;
+ 
+diff --git a/include/qemu/main-loop.h b/include/qemu/main-loop.h
+index 68e70e6..834cfa0 100644
+--- a/include/qemu/main-loop.h
++++ b/include/qemu/main-loop.h
+@@ -110,6 +110,11 @@ AioContext *qemu_get_aio_context(void);
+  */
+ void qemu_notify_event(void);
+ 
++#ifdef EMSCRIPTEN
++/* End the wait of the main loop, from any thread. */
++void qemu_wake_main_loop(void);
++#endif
++
+ #ifdef _WIN32
+ /* return TRUE if no sleep should be done afterwards */
+ typedef int PollingFunc(void *opaque);
+diff --git a/include/qemu/timer.h b/include/qemu/timer.h
+index 9a366e5..35416dd 100644
+--- a/include/qemu/timer.h
++++ b/include/qemu/timer.h
+@@ -104,6 +104,14 @@ extern QEMUTimerListGroup main_loop_tlg;
+  */
+ int64_t qemu_clock_get_ns(QEMUClockType type);
+ 
++/*
++ * For system/saved-state.c: the time of the virtual clock in this thread while
++ * it is not 0, and functions around each run of the main loop's virtual timers.
++ */
++extern __thread int64_t qemu_clock_frozen;
++extern int64_t (*qemu_clock_begin_timers)(void);
++extern void (*qemu_clock_end_timers)(void);
++
+ /**
+  * qemu_clock_get_ms;
+  * @type: the clock type
+diff --git a/include/sysemu/saved-state.h b/include/sysemu/saved-state.h
+new file mode 100644
+index 0000000..f7a3260
+--- /dev/null
++++ b/include/sysemu/saved-state.h
+@@ -0,0 +1,26 @@
++/*
++ * Start a machine from a saved state, for machines whose devices have no
++ * migration support. See system/saved-state.c.
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++#ifndef SYSEMU_SAVED_STATE_H
++#define SYSEMU_SAVED_STATE_H
++
++#include "exec/memory.h"
++
++/* Record from now on, and write the file when the machine is stopped. */
++void saved_state_record(const char *filename);
++
++/* Load the file when the machine starts to run. */
++void saved_state_load(const char *filename);
++
++/* True while memory accesses are recorded. */
++extern bool saved_state_recording;
++
++/* Around each access of the CPU to a device. */
++void saved_state_begin_access(MemoryRegion *mr, hwaddr addr, uint64_t data,
++                              MemOp op, bool is_write);
++void saved_state_end_access(uint64_t data, bool is_write);
++
++#endif
 diff --git a/qapi/ui.json b/qapi/ui.json
 index a0158ba..87dc407 100644
 --- a/qapi/ui.json
@@ -98,6 +251,435 @@ index a0158ba..87dc407 100644
      { 'name': 'gtk', 'if': 'CONFIG_GTK' },
      { 'name': 'sdl', 'if': 'CONFIG_SDL' },
      { 'name': 'egl-headless', 'if': 'CONFIG_OPENGL' },
+diff --git a/system/memory.c b/system/memory.c
+index 798b6c0..5e04535 100644
+--- a/system/memory.c
++++ b/system/memory.c
+@@ -29,6 +29,7 @@
+ #include "exec/ram_addr.h"
+ #include "sysemu/kvm.h"
+ #include "sysemu/runstate.h"
++#include "sysemu/saved-state.h"
+ #include "sysemu/tcg.h"
+ #include "qemu/accel.h"
+ #include "hw/boards.h"
+@@ -1437,6 +1438,9 @@ static MemTxResult memory_region_dispatch_read1(MemoryRegion *mr,
+     }
+ }
+ 
++/* The outer access is recorded, and the ones that it causes are not. */
++static bool in_record;
++
+ MemTxResult memory_region_dispatch_read(MemoryRegion *mr,
+                                         hwaddr addr,
+                                         uint64_t *pval,
+@@ -1451,6 +1455,14 @@ MemTxResult memory_region_dispatch_read(MemoryRegion *mr,
+                                            mr->alias_offset + addr,
+                                            pval, op, attrs);
+     }
++    if (unlikely(saved_state_recording) && !mr->subpage && !in_record) {
++        in_record = true;
++        saved_state_begin_access(mr, addr, 0, op, false);
++        r = memory_region_dispatch_read(mr, addr, pval, op, attrs);
++        saved_state_end_access(*pval, false);
++        in_record = false;
++        return r;
++    }
+     if (!memory_region_access_valid(mr, addr, size, false, attrs)) {
+         *pval = unassigned_mem_read(mr, addr, size);
+         return MEMTX_DECODE_ERROR;
+@@ -1494,12 +1506,21 @@ MemTxResult memory_region_dispatch_write(MemoryRegion *mr,
+                                          MemTxAttrs attrs)
+ {
+     unsigned size = memop_size(op);
++    MemTxResult r;
+ 
+     if (mr->alias) {
+         return memory_region_dispatch_write(mr->alias,
+                                             mr->alias_offset + addr,
+                                             data, op, attrs);
+     }
++    if (unlikely(saved_state_recording) && !mr->subpage && !in_record) {
++        in_record = true;
++        saved_state_begin_access(mr, addr, data, op, true);
++        r = memory_region_dispatch_write(mr, addr, data, op, attrs);
++        saved_state_end_access(0, true);
++        in_record = false;
++        return r;
++    }
+     if (!memory_region_access_valid(mr, addr, size, true, attrs)) {
+         unassigned_mem_write(mr, addr, data, size);
+         return MEMTX_DECODE_ERROR;
+diff --git a/system/meson.build b/system/meson.build
+index 3a64dd8..35c98ac 100644
+--- a/system/meson.build
++++ b/system/meson.build
+@@ -3,6 +3,7 @@ specific_ss.add(when: 'CONFIG_SYSTEM_ONLY', if_true: [files(
+   'ioport.c',
+   'memory.c',
+   'physmem.c',
++  'saved-state.c',
+   'watchpoint.c',
+ )])
+ 
+diff --git a/system/saved-state.c b/system/saved-state.c
+new file mode 100644
+index 0000000..71fe164
+--- /dev/null
++++ b/system/saved-state.c
+@@ -0,0 +1,352 @@
++/*
++ * Start a machine from a saved state, for machines whose devices have no
++ * migration support, such as the N810.
++ *
++ * The CPU and the memory are saved as they are. The devices are not: the file
++ * has a list of everything that reached them since the start, which is the
++ * accesses of the CPU and the runs of the virtual clock's timers, each with
++ * its time. To load, the same list goes to the devices of a new machine. That
++ * takes much less time than the guest took, because no guest code runs.
++ *
++ * The devices must depend on nothing else: no input, disk or network before
++ * the state is saved. DMA reads the final memory while the list is replayed,
++ * so memory is loaded again at the end.
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++#include "qemu/osdep.h"
++#include "qemu/error-report.h"
++#include "qemu/main-loop.h"
++#include "qemu/seqlock.h"
++#include "qemu/timer.h"
++#include "qapi/error.h"
++#include "exec/address-spaces.h"
++#include "exec/exec-all.h"
++#include "exec/ramblock.h"
++#include "exec/ramlist.h"
++#include "hw/core/cpu.h"
++#include "hw/core/sysemu-cpu-ops.h"
++#include "io/channel-buffer.h"
++#include "migration/qemu-file.h"
++#include "migration/vmstate.h"
++#include "sysemu/cpus.h"
++#include "sysemu/cpu-timers-internal.h"
++#include "sysemu/runstate.h"
++#include "sysemu/saved-state.h"
++
++#define MAGIC 0x31303853 /* "S801" */
++#define PAGE 4096
++
++/*
++ * The low two bits of the first byte of an event. The next two are the size,
++ * and the next one is set for big-endian accesses.
++ */
++enum { TIMERS, READ, WRITE, END };
++
++bool saved_state_recording;
++static const char *path;
++static GByteArray *events;
++static int depth;              /* events in events are not recorded */
++static uint64_t last_address;
++static int64_t last_time;
++
++static void put_number(GByteArray *out, uint64_t value)
++{
++    do {
++        uint8_t byte = (value & 0x7f) | (value > 0x7f ? 0x80 : 0);
++
++        g_byte_array_append(out, &byte, 1);
++        value >>= 7;
++    } while (value);
++}
++
++static uint64_t get_number(const uint8_t **in)
++{
++    uint64_t value = 0;
++    int shift = 0;
++
++    do {
++        value |= (uint64_t)(**in & 0x7f) << shift;
++        shift += 7;
++    } while (*(*in)++ & 0x80);
++    return value;
++}
++
++/* Start an event: the clock stands still until it ends. */
++static int64_t begin_event(uint8_t kind)
++{
++    /* Whole microseconds, or a bit more: they make the file smaller. */
++    int64_t now = ROUND_UP(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL), 1024);
++
++    now = MAX(now, last_time);
++    g_byte_array_append(events, &kind, 1);
++    put_number(events, (now - last_time) >> 10);
++    last_time = now;
++    qemu_clock_frozen = now;
++    return now;
++}
++
++static int64_t begin_timers(void)
++{
++    if (!saved_state_recording || depth++) {
++        return qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++    }
++    return begin_event(TIMERS);
++}
++
++static void end_timers(void)
++{
++    if (saved_state_recording && !--depth) {
++        qemu_clock_frozen = 0;
++    }
++}
++
++void saved_state_begin_access(MemoryRegion *mr, hwaddr addr, uint64_t data,
++                              MemOp op, bool is_write)
++{
++    int64_t step;
++
++    if (depth++) {
++        return;
++    }
++    for (; mr; mr = mr->container) {
++        addr += mr->addr;
++    }
++    begin_event((is_write ? WRITE : READ) | (op & MO_SIZE) << 2 |
++                ((op & MO_BSWAP) == MO_BE) << 4);
++    step = addr - last_address;
++    last_address = addr;
++    put_number(events, step < 0 ? (uint64_t)~step << 1 | 1 : step << 1);
++    if (is_write) {
++        put_number(events, data);
++    }
++}
++
++void saved_state_end_access(uint64_t data, bool is_write)
++{
++    if (--depth) {
++        return;
++    }
++    if (!is_write && getenv("SAVED_STATE_CHECK")) {
++        put_number(events, data);
++    }
++    qemu_clock_frozen = 0;
++}
++
++static void put_ram(GByteArray *out)
++{
++    static const uint8_t zeros[PAGE];
++    RAMBlock *block;
++
++    RAMBLOCK_FOREACH(block) {
++        uint32_t pages = block->used_length / PAGE, page;
++
++        put_number(out, strlen(block->idstr));
++        g_byte_array_append(out, (uint8_t *)block->idstr, strlen(block->idstr));
++        for (page = 0; page < pages; page++) {
++            const uint8_t *data = block->host + (size_t)page * PAGE;
++
++            if (memcmp(data, zeros, PAGE)) {
++                put_number(out, page + 1);
++                g_byte_array_append(out, data, PAGE);
++            }
++        }
++        put_number(out, 0);
++    }
++    put_number(out, 0);
++}
++
++static bool get_ram(const uint8_t **in)
++{
++    uint32_t length, page;
++
++    while ((length = get_number(in))) {
++        g_autofree char *name = g_strndup((const char *)*in, length);
++        RAMBlock *block = qemu_ram_block_by_name(name);
++
++        *in += length;
++        if (!block) {
++            error_report("saved state: no memory with the name %s", name);
++            return false;
++        }
++        memset(block->host, 0, block->used_length);
++        while ((page = get_number(in))) {
++            memcpy(block->host + (size_t)(page - 1) * PAGE, *in, PAGE);
++            *in += PAGE;
++        }
++    }
++    return true;
++}
++
++static const VMStateDescription *cpu_vmsd(void)
++{
++    return first_cpu->cc->sysemu_ops->legacy_vmsd;
++}
++
++static void save(void)
++{
++    g_autoptr(GByteArray) out = g_byte_array_new();
++    QIOChannelBuffer *buffer = qio_channel_buffer_new(1024);
++    QEMUFile *file = qemu_file_new_output(QIO_CHANNEL(buffer));
++    uint32_t header[2] = { MAGIC, getenv("SAVED_STATE_CHECK") ? 1 : 0 };
++    uint8_t end = END;
++    GError *error = NULL;
++
++    vmstate_save_state(file, &vmstate_cpu_common, first_cpu, NULL);
++    vmstate_save_state(file, cpu_vmsd(), first_cpu, NULL);
++    qemu_fflush(file);
++
++    g_byte_array_append(out, (uint8_t *)header, sizeof(header));
++    put_number(out, MAX(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL), last_time));
++    put_number(out, buffer->usage);
++    g_byte_array_append(out, buffer->data, buffer->usage);
++    put_ram(out);
++    g_byte_array_append(out, events->data, events->len);
++    g_byte_array_append(out, &end, 1);
++    qemu_fclose(file);
++    if (!g_file_set_contents(path, (char *)out->data, out->len, &error)) {
++        error_report("saved state: %s", error->message);
++    }
++    info_report("saved state: %u bytes, %u of them events", out->len, events->len);
++}
++
++static void replay(const uint8_t *in, bool check)
++{
++    uint64_t address = 0, data, count = 0, different = 0;
++    int64_t time = 0;
++    uint8_t kind;
++
++    while ((kind = *in++) != END) {
++        MemoryRegionSection section;
++        MemOp op = ((kind >> 2) & 3) | (kind & 16 ? MO_BE : MO_LE);
++        uint64_t step;
++
++        time += get_number(&in) << 10;
++        qemu_clock_frozen = time;
++        count++;
++        if ((kind & 3) == TIMERS) {
++            qemu_clock_run_timers(QEMU_CLOCK_VIRTUAL);
++            continue;
++        }
++        step = get_number(&in);
++        address += step & 1 ? ~(step >> 1) : step >> 1;
++        section = memory_region_find(get_system_memory(), address, 1);
++        data = (kind & 3) == WRITE ? get_number(&in) : 0;
++        if (!section.mr) {
++            if (check && (kind & 3) == READ) {
++                get_number(&in);
++            }
++            continue;
++        }
++        memory_region_unref(section.mr);
++        if ((kind & 3) == WRITE) {
++            memory_region_dispatch_write(section.mr, section.offset_within_region,
++                                         data, op, MEMTXATTRS_UNSPECIFIED);
++        } else {
++            memory_region_dispatch_read(section.mr, section.offset_within_region,
++                                        &data, op, MEMTXATTRS_UNSPECIFIED);
++            if (check) {
++                uint64_t expected = get_number(&in);
++
++                if (data != expected && different++ < 40) {
++                    warn_report("event %" PRIu64 " at %" PRId64 " ns: read %s 0x%"
++                                PRIx64 ": 0x%" PRIx64 ", not 0x%" PRIx64, count, time,
++                                memory_region_name(section.mr), address, data, expected);
++                }
++            }
++        }
++    }
++    qemu_clock_frozen = 0;
++    if (check) {
++        info_report("saved state: %" PRIu64 " events, %" PRIu64 " reads differ",
++                    count, different);
++    }
++}
++
++static void load(void)
++{
++    g_autofree char *data = NULL;
++    GError *error = NULL;
++    QIOChannelBuffer *buffer;
++    QEMUFile *file;
++    const uint8_t *in, *cpu, *ram;
++    uint32_t header[2];
++    uint64_t cpu_size;
++    int64_t now;
++    gsize size;
++
++    if (!g_file_get_contents(path, &data, &size, &error)) {
++        error_report("saved state: %s", error->message);
++        exit(1);
++    }
++    unlink(path); /* in a browser it is in memory */
++    memcpy(header, data, sizeof(header));
++    if (header[0] != MAGIC) {
++        error_report("saved state: this is not a saved state");
++        exit(1);
++    }
++    in = (uint8_t *)data + sizeof(header);
++    now = get_number(&in);
++    cpu_size = get_number(&in);
++    cpu = in;
++    in = ram = cpu + cpu_size;
++    if (!get_ram(&in)) {
++        exit(1);
++    }
++    /* The clock starts after this handler, but its timers must run now. */
++    qemu_clock_enable(QEMU_CLOCK_VIRTUAL, true);
++    replay(in, header[1]);
++    get_ram(&ram);
++
++    buffer = qio_channel_buffer_new(cpu_size);
++    memcpy(buffer->data, cpu, cpu_size);
++    buffer->usage = cpu_size;
++    file = qemu_file_new_input(QIO_CHANNEL(buffer));
++    if (vmstate_load_state(file, &vmstate_cpu_common, first_cpu, vmstate_cpu_common.version_id) ||
++        vmstate_load_state(file, cpu_vmsd(), first_cpu,
++                           cpu_vmsd()->version_id)) {
++        error_report("saved state: cannot load the CPU");
++        exit(1);
++    }
++    qemu_fclose(file);
++    tlb_flush(first_cpu);
++
++    seqlock_write_lock(&timers_state.vm_clock_seqlock, &timers_state.vm_clock_lock);
++    timers_state.cpu_clock_offset += now - cpu_get_clock_locked();
++    seqlock_write_unlock(&timers_state.vm_clock_seqlock, &timers_state.vm_clock_lock);
++    qemu_clock_notify(QEMU_CLOCK_VIRTUAL);
++}
++
++static void save_when_stopped(void *opaque, bool running, RunState state)
++{
++    if (!running && saved_state_recording) {
++        saved_state_recording = false;
++        save();
++    }
++}
++
++void saved_state_record(const char *filename)
++{
++    path = g_strdup(filename);
++    events = g_byte_array_new();
++    saved_state_recording = true;
++    qemu_clock_begin_timers = begin_timers;
++    qemu_clock_end_timers = end_timers;
++    qemu_add_vm_change_state_handler(save_when_stopped, NULL);
++}
++
++static void load_when_started(void *opaque, bool running, RunState state)
++{
++    static bool done;
++
++    if (running && !done) {
++        done = true;
++        load();
++    }
++}
++
++void saved_state_load(const char *filename)
++{
++    path = g_strdup(filename);
++    qemu_add_vm_change_state_handler(load_when_started, NULL);
++}
 diff --git a/tcg/wasm32/tcg-target.c.inc b/tcg/wasm32/tcg-target.c.inc
 index 3c85588..a4d9b14 100644
 --- a/tcg/wasm32/tcg-target.c.inc
@@ -247,10 +829,10 @@ index 37ad4b9..8c34e14 100644
  #define TCG_TARGET_HAS_mulu2_i64        0
 diff --git a/ui/browser.c b/ui/browser.c
 new file mode 100644
-index 0000000..6048146
+index 0000000..d3c2c60
 --- /dev/null
 +++ b/ui/browser.c
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,179 @@
 +/*
 + * A display and input backend for QEMU in a web page.
 + *
@@ -269,7 +851,11 @@ index 0000000..6048146
 +#include "ui/input.h"
 +#include "ui/surface.h"
 +#include "qapi/util.h"
++#ifdef EMSCRIPTEN
 +#include <emscripten.h>
++#else
++#define EMSCRIPTEN_KEEPALIVE /* only for the build of saved states */
++#endif
 +
 +#define REFRESH_MS 20
 +#define RING 256 /* a power of two */
@@ -438,3 +1024,144 @@ index 0ccb338..854fb67 100644
  system_ss.add(files(
    'clipboard.c',
    'console.c',
+diff --git a/util/async.c b/util/async.c
+index 8f90ddc..313ee92 100644
+--- a/util/async.c
++++ b/util/async.c
+@@ -497,7 +497,11 @@ void aio_notify(AioContext *ctx)
+      */
+     smp_mb();
+     if (qatomic_read(&ctx->notify_me)) {
++#ifdef EMSCRIPTEN
++        qemu_wake_main_loop();
++#else
+         event_notifier_set(&ctx->notifier);
++#endif
+     }
+ }
+ 
+diff --git a/util/main-loop.c b/util/main-loop.c
+index 797b640..cd032a5 100644
+--- a/util/main-loop.c
++++ b/util/main-loop.c
+@@ -293,10 +293,52 @@ static void glib_pollfds_poll(void)
+ 
+ #define MAX_MAIN_LOOP_SPIN (1000)
+ 
++#ifdef EMSCRIPTEN
++#include <emscripten/threading.h>
++
++/*
++ * Emscripten's poll() never waits, and it asks the thread of the page each
++ * time. So the main loop waits for aio_notify() or its next timer here, and
++ * looks at the files only now and then.
++ */
++#define POLL_FILES_NS (100 * SCALE_MS)
++
++static uint32_t wakeups;
++
++void qemu_wake_main_loop(void)
++{
++    qatomic_inc(&wakeups);
++    emscripten_futex_wake(&wakeups, 1);
++}
++
++static int wait_for_wakeup(uint32_t seen, int64_t timeout)
++{
++    static int64_t next_poll;
++    int64_t left = next_poll - get_clock();
++    guint i;
++
++    if (left <= 0) {
++        next_poll = get_clock() + POLL_FILES_NS;
++        return qemu_poll_ns((GPollFD *)gpollfds->data, gpollfds->len, 0);
++    }
++    for (i = 0; i < gpollfds->len; i++) {
++        g_array_index(gpollfds, GPollFD, i).revents = 0;
++    }
++    left = qemu_soonest_timeout(timeout, left);
++    if (left) {
++        emscripten_futex_wait(&wakeups, seen, (double)left / SCALE_MS);
++    }
++    return 0;
++}
++#endif
++
+ static int os_host_main_loop_wait(int64_t timeout)
+ {
+     GMainContext *context = g_main_context_default();
+     int ret;
++#ifdef EMSCRIPTEN
++    uint32_t seen = qatomic_read(&wakeups);
++#endif
+ 
+     g_main_context_acquire(context);
+ 
+@@ -305,7 +347,11 @@ static int os_host_main_loop_wait(int64_t timeout)
+     qemu_mutex_unlock_iothread();
+     replay_mutex_unlock();
+ 
++#ifdef EMSCRIPTEN
++    ret = wait_for_wakeup(seen, timeout);
++#else
+     ret = qemu_poll_ns((GPollFD *)gpollfds->data, gpollfds->len, timeout);
++#endif
+ 
+     replay_mutex_lock();
+     qemu_mutex_lock_iothread();
+diff --git a/util/qemu-timer.c b/util/qemu-timer.c
+index 6a0de33..8fc9714 100644
+--- a/util/qemu-timer.c
++++ b/util/qemu-timer.c
+@@ -502,7 +502,7 @@ bool timerlist_run_timers(QEMUTimerList *timer_list)
+ {
+     QEMUTimer *ts;
+     int64_t current_time;
+-    bool progress = false;
++    bool progress = false, recorded = false;
+     QEMUTimerCB *cb;
+     void *opaque;
+ 
+@@ -544,6 +544,12 @@ bool timerlist_run_timers(QEMUTimerList *timer_list)
+      * done".
+      */
+     current_time = qemu_clock_get_ns(timer_list->clock->type);
++    if (qemu_clock_begin_timers &&
++        timer_list == main_loop_tlg.tl[QEMU_CLOCK_VIRTUAL] &&
++        timerlist_expired(timer_list)) {
++        recorded = true;
++        current_time = qemu_clock_begin_timers();
++    }
+     qemu_mutex_lock(&timer_list->active_timers_lock);
+     while ((ts = timer_list->active_timers)) {
+         if (!timer_expired_ns(ts, current_time)) {
+@@ -579,6 +585,9 @@ bool timerlist_run_timers(QEMUTimerList *timer_list)
+         progress = true;
+     }
+     qemu_mutex_unlock(&timer_list->active_timers_lock);
++    if (recorded) {
++        qemu_clock_end_timers();
++    }
+ 
+ out:
+     qemu_event_set(&timer_list->timers_done_ev);
+@@ -630,6 +639,10 @@ int64_t timerlistgroup_deadline_ns(QEMUTimerListGroup *tlg)
+     return deadline;
+ }
+ 
++__thread int64_t qemu_clock_frozen;
++int64_t (*qemu_clock_begin_timers)(void);
++void (*qemu_clock_end_timers)(void);
++
+ int64_t qemu_clock_get_ns(QEMUClockType type)
+ {
+     switch (type) {
+@@ -637,7 +650,7 @@ int64_t qemu_clock_get_ns(QEMUClockType type)
+         return get_clock();
+     default:
+     case QEMU_CLOCK_VIRTUAL:
+-        return cpus_get_virtual_clock();
++        return qemu_clock_frozen ? qemu_clock_frozen : cpus_get_virtual_clock();
+     case QEMU_CLOCK_HOST:
+         return REPLAY_CLOCK(REPLAY_CLOCK_HOST, get_clock_realtime());
+     case QEMU_CLOCK_VIRTUAL_RT:
