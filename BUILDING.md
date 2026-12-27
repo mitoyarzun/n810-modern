@@ -23,7 +23,7 @@ tools/build-in-docker.sh
 ```
 
 Fetches a Diablo sysroot from the community mirrors, cross-compiles OpenSSL
-3.5.8 and stunnel 5.80, installs a current CA store, and runs both test suites
+3.5.8, stunnel 5.80, zlib and curl, installs a current CA store, and runs the test suites
 against the device's own glibc 2.5 under QEMU — including a real TLS 1.3
 handshake. Result: `dist/n810-modern-diablo-armel.tar.gz`, 5.3 MB, unpacks to
 `/opt/n810-modern` on the device.

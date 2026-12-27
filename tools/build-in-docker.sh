@@ -64,11 +64,15 @@ tools/mk-sysroot.sh
 tools/build-openssl.sh
 tools/mk-truststore.sh
 tools/build-stunnel.sh
+tools/build-zlib.sh
+tools/build-curl.sh
 if [ $TEST -eq 1 ]; then
   echo
   tools/qemu-smoke.sh
   echo
   tools/qemu-stunnel-test.sh
+  echo
+  tools/qemu-curl-test.sh
 fi
 
 echo

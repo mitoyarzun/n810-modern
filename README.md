@@ -10,6 +10,9 @@ not replace the libraries of the tablet.
 
 ![The Diablo desktop under QEMU](docs/desktop.png)
 
+With an AI agent, point it at this repository: it finds the steps in
+[AGENTS.md](AGENTS.md).
+
 ## Install
 
 On the tablet, in the Application manager:
