@@ -30,7 +30,9 @@ mkdir -p "$WORK" && cd "$WORK"
 tarball="stunnel-$VERSION.tar.gz"
 if [ ! -f "$tarball" ]; then
   echo "==> Fetching stunnel $VERSION"
-  curl -fsSL --retry 3 -O "https://www.stunnel.org/downloads/$tarball"
+  # An old version moves to the archive when a new one comes out.
+  curl -fsSL --retry 3 -O "https://www.stunnel.org/downloads/$tarball" ||
+  curl -fsSL --retry 3 -O "https://www.stunnel.org/archive/5.x/$tarball"
 fi
 got=$(sha256sum < "$tarball" | cut -d' ' -f1)
 [ "$got" = "$SHA256" ] || { echo "SHA256 MISMATCH: want $SHA256, got $got"; exit 1; }
