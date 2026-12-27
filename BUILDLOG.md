@@ -816,6 +816,77 @@ rootfs has all of these packages, and `check-artifact.sh` now knows that.
 not name under Extras. `maemo-select-menu-location` is an interactive dialog,
 so the postinst adds the entry to the Internet folder of the user's menu file.
 
+## 15. Go and Tailscale on the backport kernel
+
+Emulator only, with the real firmware and a `PREEMPT=1` kernel. **Go 1.22.12
+runs, and tailscaled 1.72.1 starts.** The tablet has not run either of them.
+
+**Which versions.** The Go 1.23.12 netpoller opens an `eventfd2`, which this
+kernel does not have. Go 1.22.12 uses a pipe. In `go.mod`, Tailscale 1.72.1 asks
+for Go 1.22.0 and 1.74.1 asks for 1.23, so 1.72.1 is the last one possible.
+
+**What was missing, in the order that it failed:**
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| (known before the first run) | Go polls through `epoll_pwait`, number 346, absent | wrapper on `epoll_wait` |
+| Go prints one line, then uses all the CPU | signal return is broken, see below | two defines in `signal.c` |
+| `netlinkrib: invalid argument` | `socket()` refuses `SOCK_CLOEXEC`; Go's netlink code has no fallback | accept the flags in `socket` and `socketpair` |
+| (found in the wireguard-go source) | `TUNGETIFF` is newer than 2.6.21 | add the ioctl |
+| `netlink socket closed: resource temporarily unavailable` | `unix.Poll` is a `ppoll`, number 336, absent | wrapper on `poll` |
+
+**The signal mask.** In Go 1.22.12, `EpollWait` in
+`runtime/internal/syscall/syscall_linux.go` passes 0 for the mask and 0 for its
+size, always. So the wrapper is complete for Go. With a mask it returns `ENOSYS`,
+as the kernel did before. The kernel has the full `epoll_pwait` and `ppoll` in
+its source, inside `#ifdef TIF_RESTORE_SIGMASK`, which ARM did not have yet.
+
+**The signal bug is Nokia's, and Diablo cannot see it.** A handler without
+`SA_RESTORER` returns through code in the vector page: `mov r7, #173; swi #173`.
+With `CONFIG_OABI_COMPAT`, a number in the `swi` means an old-ABI call, and those
+start at 0x900000. The kernel looked for a call that does not exist, and the
+program ran on into the next bytes. The QEMU monitor showed the program counter
+at 0x16. glibc always sets `SA_RESTORER`, so no C program found this. Go does not
+set it on ARM, and its scheduler sends itself `SIGURG` when a goroutine runs for
+10 ms. `GODEBUG=asyncpreemptoff=1` moved the hang, and that pointed at signals.
+
+**Go, all 13 checks of `tools/go-probe`:** goroutines, mutexes across OS threads,
+64-bit atomics, timers, garbage collection, preemption, signals, a nil
+dereference, TCP and UDP on loopback, files, random numbers, child processes.
+
+**tailscaled 1.72.1:**
+
+| | |
+| --- | --- |
+| `tailscaled` with `ts_include_cli` | 21,495,960 bytes |
+| two separate binaries | 20,447,384 + 11,010,200 bytes |
+| the one binary in JFFS2 | 10,744,304 bytes |
+| the same after `upx -9`, not run | 7,981,208 bytes |
+| resident, userspace networking, logged out | 13,996 kB |
+| resident, TUN, logged out | 14,312 kB |
+
+`upx` is not worth it: JFFS2 compresses already, and `upx` unpacks the whole
+program into RAM, where the kernel cannot drop the pages.
+
+**Userspace networking starts** on the normal backport kernel, and `tailscale
+status` answers `Logged out.`
+
+**TUN does not start on it:** `router.Up: adding IP rules: invalid argument`. The
+kernel has no `CONFIG_IP_MULTIPLE_TABLES`. With `POLICY_ROUTING=1` the kernel
+script turns that on, and then tailscaled fails with `bringing interface up:
+invalid argument`, because its netlink request is too new. With
+`TS_DEBUG_USE_IP_COMMAND=true` it uses the `ip` command of the tablet, and
+starts.
+
+**What this does not show.** The emulator has no network. Login, the control
+connection, peers, DERP, traffic, and the memory and speed with all of that are
+unknown. So is the effect of `POLICY_ROUTING=1` on Nokia's WiFi modules. The
+option changes only `ip_fib.h` among the headers, but no tablet has run it.
+
+**GCC 4.9.4 needs `libmpfr.so.4`** on an x86_64 host, and Ubuntu 24.04 has
+version 6. Unpack `libmpfr4` from Ubuntu 16.04 into `extra-lib/` in the compiler
+directory. The kernel script looks there.
+
 ## Result
 
 ```

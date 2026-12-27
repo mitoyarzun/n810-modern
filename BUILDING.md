@@ -251,7 +251,10 @@ mk-diablo-emulator.sh   fetch and unpack the real firmware
 emulator-smoke.sh       run it on the real 2.6.21 kernel
 probe-kernel.sh         ask that kernel what it supports (TUN, audio, iptables)
 mk-kernel-2621-backport.sh  Nokia's own kernel, plus the syscalls it lacks (PREEMPT=1 for Diablo-Turbo)
-backport-syscalls.py    the futex/epoll_create1/pipe2/accept4 patches
+backport-syscalls.py    the futex, epoll, pipe2, accept4, ppoll, socket-flag and signal patches
+go-probe/               does the Go runtime work on this kernel: 13 checks
+build-tailscale.sh      Tailscale 1.72.1 and go-probe for armv6, with Go 1.22
+tailscale-smoke.sh      start both on the backport kernel, in the emulator
 mk-kernel-2628.sh       rebase Nokia's Diablo patches onto vanilla 2.6.28
 mk-debs.sh              package the build as installable .deb files
 deb-smoke.sh            install those packages on the device's own dpkg
