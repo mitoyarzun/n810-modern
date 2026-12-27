@@ -187,7 +187,7 @@ only the `libssl0.9.8` library. Plan the first session accordingly.
 
 **Diablo-Turbo needs the `PREEMPT=1` kernel.** Its initfs modules import
 `preempt_schedule` and `lock_kernel`. The default kernel does not export them,
-so USB mass storage does not start. See the README.
+so USB mass storage does not start. See [INSTALL.md](INSTALL.md#diablo-turbo-needs-a-different-kernel).
 
 **OpenSSH without PAM refuses a locked account, keys too.** Diablo ships
 `user` with `!` in the password field of `/etc/passwd`. Diablo has no

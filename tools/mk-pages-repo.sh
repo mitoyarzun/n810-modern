@@ -70,11 +70,20 @@ cat > "$DOCS/index.html" <<HTML
    Source and issues:
    <a href="https://github.com/$REPO">github.com/$REPO</a></p>
 
-<h2>One package, by hand</h2>
+<h2>With apt, from maemo.72.cl</h2>
+<p><a href="http://maemo.72.cl/dists/diablo/user/binary-armel/Packages">http://maemo.72.cl</a>
+   is an apt repository over plain HTTP, which a stock device can read. It has
+   <code>n810-modern-tls</code>, the maemo-react runtime and Tocata. It has no
+   signature. As root on the tablet:</p>
+<pre>echo 'deb http://maemo.72.cl diablo user' &gt; /etc/apt/sources.list.d/maemo-72-cl.list
+apt-get update
+apt-get install n810-modern-tls</pre>
+
+<h2>Or one package, by hand</h2>
 <p>A stock device cannot complete a modern TLS handshake, so it cannot download
-   anything. Get this one on a PC and copy it across by SD card or USB mass
+   from an HTTPS host. Get this one on a PC and copy it across by SD card or USB mass
    storage, then as root on the tablet:</p>
-<pre>dpkg -i n810-modern-tls_${TAG#v}_armel.deb</pre>
+<pre>dpkg -i $(basename "$(ls "$DEBS"/n810-modern-tls_*.deb)")</pre>
 <p class="note">It installs OpenSSL 3.5, zlib, curl and stunnel under
    <code>/opt/n810-modern</code>, alongside the stock libraries rather than over
    them. Nothing already on the device changes.</p>
@@ -91,8 +100,7 @@ n810-modern-update upgrade</pre>
 $(sed -n '3,$p' "$DOCS/index.txt" | awk '{n=split($5,p,"/"); printf "<tr><td>%s<td>%s<td><a href=\"%s\">%s</a></tr>\n", $1, $2, $5, p[n]}')
 </table>
 <p class="note"><a href="index.txt">index.txt</a> is the machine-readable form.
-   None of this has been tested on physical hardware yet -- it is verified
-   under emulation.</p>
+   The TLS, SSH and NetSurf packages run on one real N810.</p>
 HTML
 
 echo "==> $DOCS"
