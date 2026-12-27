@@ -109,6 +109,11 @@ echo
 echo "4. What stunnel negotiated"
 # Filter out the CA-loading lines first: the trust store is 121 roots and each
 # one logs a line at this level, which buries the four lines that matter.
+# stunnel writes its log to the file about once a second. Wait 10 seconds at most.
+for _ in $(seq 1 50); do
+  grep -q 'TLSv1\.3 ciphersuite' "$tmp/stunnel.log" 2>/dev/null && break
+  sleep 0.2
+done
 evidence=$(grep -v 'Configured trusted server CA' "$tmp/stunnel.log" 2>/dev/null |
            grep -E 'Certificate accepted at depth=0|TLSv1\.3 ciphersuite|Negotiated TLSv1\.3 group|TLS connected')
 if grep -q 'TLSv1\.3 ciphersuite' <<<"$evidence"; then
