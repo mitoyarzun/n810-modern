@@ -279,6 +279,9 @@ Three test levels, each catching what the one above cannot:
 | `qemu-smoke.sh` | device's glibc 2.5, host kernel and network | loading, crypto, real TLS handshakes |
 | `emulator-smoke.sh` | real 2.6.21 kernel and userland | whether the kernel serves the syscalls |
 
+`browser/` runs the emulated tablet in a web page, with QEMU compiled to
+WebAssembly: see [browser/README.md](browser/README.md).
+
 ## The flags that matter
 
 Cross-compiling for a 2008 device from a 2026 host fails in ways that are

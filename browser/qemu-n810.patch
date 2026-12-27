@@ -1,0 +1,440 @@
+diff --git a/configs/devices/arm-softmmu/n810.mak b/configs/devices/arm-softmmu/n810.mak
+new file mode 100644
+index 0000000..d737e24
+--- /dev/null
++++ b/configs/devices/arm-softmmu/n810.mak
+@@ -0,0 +1 @@
++CONFIG_NSERIES=y
+diff --git a/hw/arm/nseries.c b/hw/arm/nseries.c
+index 35aff46..a08365b 100644
+--- a/hw/arm/nseries.c
++++ b/hw/arm/nseries.c
+@@ -177,17 +177,23 @@ static void n8x0_nand_setup(struct n800_s *s)
+     char *otp_region;
+     DriveInfo *dinfo;
+ 
++    dinfo = drive_get(IF_MTD, 0, 0);
++    if (!dinfo) {
++        /*
++         * The system runs from an initramfs. An empty flash would take 264 MB
++         * of the web page, and Linux scans all of it for bad blocks.
++         */
++        return;
++    }
++
+     s->nand = qdev_new("onenand");
+     qdev_prop_set_uint16(s->nand, "manufacturer_id", NAND_MFR_SAMSUNG);
+     /* Either 0x40 or 0x48 are OK for the device ID */
+     qdev_prop_set_uint16(s->nand, "device_id", 0x48);
+     qdev_prop_set_uint16(s->nand, "version_id", 0);
+     qdev_prop_set_int32(s->nand, "shift", 1);
+-    dinfo = drive_get(IF_MTD, 0, 0);
+-    if (dinfo) {
+-        qdev_prop_set_drive_err(s->nand, "drive", blk_by_legacy_dinfo(dinfo),
+-                                &error_fatal);
+-    }
++    qdev_prop_set_drive_err(s->nand, "drive", blk_by_legacy_dinfo(dinfo),
++                            &error_fatal);
+     sysbus_realize_and_unref(SYS_BUS_DEVICE(s->nand), &error_fatal);
+     sysbus_connect_irq(SYS_BUS_DEVICE(s->nand), 0,
+                        qdev_get_gpio_in(s->mpu->gpio, N8X0_ONENAND_GPIO));
+diff --git a/hw/input/lm832x.c b/hw/input/lm832x.c
+index 19a646d..bbc4f09 100644
+--- a/hw/input/lm832x.c
++++ b/hw/input/lm832x.c
+@@ -487,6 +487,15 @@ void lm832x_key_event(DeviceState *dev, int key, int state)
+     if ((s->status & INT_ERROR) && (s->error & ERR_FIFOOVR))
+         return;
+ 
++    if (!s->kbd.len) {
++        /*
++         * READ_FIFO expects the last serviced event at the start. After a
++         * reset there is none, and without this the first key would be lost.
++         */
++        s->kbd.fifo[s->kbd.start] = 0;
++        s->kbd.len = 1;
++    }
++
+     if (s->kbd.len >= sizeof(s->kbd.fifo)) {
+         lm_kbd_error(s, ERR_FIFOOVR);
+         return;
+diff --git a/hw/input/tsc2005.c b/hw/input/tsc2005.c
+index db2b80e..16375a2 100644
+--- a/hw/input/tsc2005.c
++++ b/hw/input/tsc2005.c
+@@ -413,6 +413,15 @@ static void tsc2005_timer_tick(void *opaque)
+         return;
+ 
+     s->busy = false;
++    if (s->dav && !s->irq) {
++        /*
++         * Nobody read the last conversion, but the data is new, so the line
++         * falls again. Linux's driver ignores an edge that comes while it
++         * still reads, and without another edge it would wait for ever.
++         */
++        s->irq = true;
++        qemu_irq_raise(s->pint);
++    }
+     s->dav |= mode_regs[s->function];
+     s->function = -1;
+     tsc2005_pin_update(s);
+diff --git a/qapi/ui.json b/qapi/ui.json
+index a0158ba..87dc407 100644
+--- a/qapi/ui.json
++++ b/qapi/ui.json
+@@ -1482,12 +1482,15 @@
+ #
+ # @dbus: Start a D-Bus service for the display.  (Since 7.0)
+ #
++# @browser: Share the screen with the web page that runs QEMU.
++#
+ # Since: 2.12
+ ##
+ { 'enum'    : 'DisplayType',
+   'data'    : [
+     { 'name': 'default' },
+     { 'name': 'none' },
++    { 'name': 'browser' },
+     { 'name': 'gtk', 'if': 'CONFIG_GTK' },
+     { 'name': 'sdl', 'if': 'CONFIG_SDL' },
+     { 'name': 'egl-headless', 'if': 'CONFIG_OPENGL' },
+diff --git a/tcg/wasm32/tcg-target.c.inc b/tcg/wasm32/tcg-target.c.inc
+index 3c85588..a4d9b14 100644
+--- a/tcg/wasm32/tcg-target.c.inc
++++ b/tcg/wasm32/tcg-target.c.inc
+@@ -885,7 +885,8 @@ static void tcg_wasm_out_clz64(TCGContext *s, TCGReg ret, TCGReg arg1, TCGReg ar
+ 
+ static void tcg_wasm_out_clz32(TCGContext *s, TCGReg ret, TCGReg arg1, TCGReg arg2){
+     tcg_wasm_out_op_global_get_r(s, arg1);
+-    tcg_wasm_out_op_i64_eqz(s);
++    tcg_wasm_out_op_i32_wrap_i64(s);
++    tcg_wasm_out_op_i32_eqz(s);
+     tcg_wasm_out_op_if_ret_i32(s);
+     tcg_wasm_out_op_global_get_r(s, arg2);
+     tcg_wasm_out_op_i32_wrap_i64(s);
+@@ -912,7 +913,8 @@ static void tcg_wasm_out_ctz64(TCGContext *s, TCGReg ret, TCGReg arg1, TCGReg ar
+ 
+ static void tcg_wasm_out_ctz32(TCGContext *s, TCGReg ret, TCGReg arg1, TCGReg arg2){
+     tcg_wasm_out_op_global_get_r(s, arg1);
+-    tcg_wasm_out_op_i64_eqz(s);
++    tcg_wasm_out_op_i32_wrap_i64(s);
++    tcg_wasm_out_op_i32_eqz(s);
+     tcg_wasm_out_op_if_ret_i32(s);
+     tcg_wasm_out_op_global_get_r(s, arg2);
+     tcg_wasm_out_op_i32_wrap_i64(s);
+@@ -1501,6 +1503,7 @@ static void tcg_wasm_out_ctpop_i32(TCGContext *s, TCGReg dest, TCGReg src)
+     tcg_wasm_out_op_global_get_r(s, src);
+     tcg_wasm_out_op_i32_wrap_i64(s);
+     tcg_wasm_out_op_i32_popcnt(s);
++    tcg_wasm_out_op_i64_extend_i32_u(s);
+     tcg_wasm_out_op_global_set_r(s, dest);
+ }
+ 
+@@ -1552,17 +1555,11 @@ static void tcg_wasm_out_deposit_i64(TCGContext *s, TCGReg dest, TCGReg arg1, TC
+ 
+ static void tcg_wasm_out_extract(TCGContext *s, TCGReg dest, TCGReg arg1, int pos, int len, TCGType type, bool sign)
+ {
+-    int rs;
+-    switch (type) {
+-    case TCG_TYPE_I32:
+-        rs = 32 - len;
+-        break;
+-    case TCG_TYPE_I64:
+-        rs = 64 - len;
+-        break;
+-    default:
+-        g_assert_not_reached();
+-    }
++    /*
++     * The registers have 64 bits for both types, so the field always goes to
++     * the top of the 64 bits. With 32 the bits above the field would stay.
++     */
++    int rs = 64 - len;
+     int sl = rs - pos;
+     tcg_wasm_out_op_global_get_r(s, arg1);
+     if (sl > 0) {
+@@ -2147,6 +2144,20 @@ void tb_target_set_jmp_target(const TranslationBlock *tb, int n,
+     /* Always indirect, nothing to do */
+ }
+ 
++/*
++ * Push the guest address. An i32 value can have any upper half in its 64-bit
++ * register, and a 32-bit guest needs the address with zeros there. The TCI
++ * code does the same in the INDEX_op_qemu_*_a32_* cases.
++ */
++static void tcg_wasm_out_op_get_guest_addr(TCGContext *s, TCGReg addr)
++{
++    tcg_wasm_out_op_global_get_r(s, addr);
++    if (s->addr_type == TCG_TYPE_I32) {
++        tcg_wasm_out_op_i32_wrap_i64(s);
++        tcg_wasm_out_op_i64_extend_i32_u(s);
++    }
++}
++
+ static uint8_t tcg_wasm_out_tlb_load(TCGContext *s, TCGReg addr, MemOpIdx oi, bool is_ld)
+ {
+     MemOp opc = get_memop(oi);
+@@ -2165,7 +2176,7 @@ static uint8_t tcg_wasm_out_tlb_load(TCGContext *s, TCGReg addr, MemOpIdx oi, bo
+     int table_ofs = fast_ofs + offsetof(CPUTLBDescFast, table);
+     int add_off = offsetof(CPUTLBEntry, addend);
+ 
+-    tcg_wasm_out_op_global_get_r(s, addr);
++    tcg_wasm_out_op_get_guest_addr(s, addr);
+     tcg_wasm_out_op_i64_const(s, s->page_bits - CPU_TLB_ENTRY_BITS);
+     tcg_wasm_out_op_i64_shr_u(s);
+     
+@@ -2205,7 +2216,7 @@ static uint8_t tcg_wasm_out_tlb_load(TCGContext *s, TCGReg addr, MemOpIdx oi, bo
+     }
+     tcg_wasm_out_op_i64_load(s, 0, (uint64_t)off);
+ 
+-    tcg_wasm_out_op_global_get_r(s, addr);
++    tcg_wasm_out_op_get_guest_addr(s, addr);
+     if (a_mask < s_mask) {
+         tcg_wasm_out_op_i64_const(s, s_mask - a_mask);
+         tcg_wasm_out_op_i64_add(s);
+@@ -2229,7 +2240,7 @@ static uint8_t tcg_wasm_out_tlb_load(TCGContext *s, TCGReg addr, MemOpIdx oi, bo
+     }
+     tcg_wasm_out_op_i32_load(s, 0, (uint64_t)off);
+     tcg_wasm_out_op_i64_extend_i32_u(s);
+-    tcg_wasm_out_op_global_get_r(s, addr);
++    tcg_wasm_out_op_get_guest_addr(s, addr);
+     tcg_wasm_out_op_i64_add(s);
+     tcg_wasm_out_op_local_set(s, TMP64_0_IDX);
+     
+@@ -2374,7 +2385,7 @@ static void tcg_wasm_out_qemu_ld(TCGContext *s, const TCGArg *args, bool is_64)
+     // call helper
+     tcg_wasm_out_op_global_get_r(s, TCG_AREG0);
+     tcg_wasm_out_op_i32_wrap_i64(s);
+-    tcg_wasm_out_op_global_get_r(s, addr_reg);
++    tcg_wasm_out_op_get_guest_addr(s, addr_reg);
+     tcg_wasm_out_op_i32_const(s, oi);
+     tcg_wasm_out_op_i32_const(s, (int32_t)s->code_ptr);
+ 
+@@ -2503,7 +2514,7 @@ static void tcg_wasm_out_qemu_st(TCGContext *s, const TCGArg *args, bool is_64)
+     // call helper
+     tcg_wasm_out_op_global_get_r(s, TCG_AREG0);
+     tcg_wasm_out_op_i32_wrap_i64(s);
+-    tcg_wasm_out_op_global_get_r(s, addr_reg);
++    tcg_wasm_out_op_get_guest_addr(s, addr_reg);
+     MemOp mop = get_memop(oi);
+     switch (mop & MO_SSIZE) {
+     case MO_UQ:
+diff --git a/tcg/wasm32/tcg-target.h b/tcg/wasm32/tcg-target.h
+index 37ad4b9..8c34e14 100644
+--- a/tcg/wasm32/tcg-target.h
++++ b/tcg/wasm32/tcg-target.h
+@@ -58,7 +58,7 @@
+ #define TCG_TARGET_HAS_rot_i32          1
+ #define TCG_TARGET_HAS_movcond_i32      1
+ #define TCG_TARGET_HAS_negsetcond_i32   0
+-#define TCG_TARGET_HAS_muls2_i32        1
++#define TCG_TARGET_HAS_muls2_i32        0
+ #define TCG_TARGET_HAS_muluh_i32        0
+ #define TCG_TARGET_HAS_mulsh_i32        0
+ #define TCG_TARGET_HAS_qemu_st8_i32     0
+@@ -95,9 +95,9 @@
+ #define TCG_TARGET_HAS_negsetcond_i64   0
+ #define TCG_TARGET_HAS_movcond_i64      1
+ #define TCG_TARGET_HAS_muls2_i64        0
+-#define TCG_TARGET_HAS_add2_i32         1
+-#define TCG_TARGET_HAS_sub2_i32         1
+-#define TCG_TARGET_HAS_mulu2_i32        1
++#define TCG_TARGET_HAS_add2_i32         0
++#define TCG_TARGET_HAS_sub2_i32         0
++#define TCG_TARGET_HAS_mulu2_i32        0
+ #define TCG_TARGET_HAS_add2_i64         1
+ #define TCG_TARGET_HAS_sub2_i64         1
+ #define TCG_TARGET_HAS_mulu2_i64        0
+diff --git a/ui/browser.c b/ui/browser.c
+new file mode 100644
+index 0000000..6048146
+--- /dev/null
++++ b/ui/browser.c
+@@ -0,0 +1,175 @@
++/*
++ * A display and input backend for QEMU in a web page.
++ *
++ * QEMU runs in Web Workers and shares its WebAssembly memory with the page.
++ * This backend converts the guest's screen to RGBA in that memory and counts
++ * the changes. The page reads the pixels when the counter moves, and puts
++ * its pointer and key events in a ring that the refresh timer empties.
++ * No call here waits for the page, and the page never waits for QEMU.
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++#include "qemu/osdep.h"
++#include "qemu/atomic.h"
++#include "qemu/module.h"
++#include "ui/console.h"
++#include "ui/input.h"
++#include "ui/surface.h"
++#include "qapi/util.h"
++#include <emscripten.h>
++
++#define REFRESH_MS 20
++#define RING 256 /* a power of two */
++
++enum { EV_POINTER, EV_KEY };
++
++struct browser_event {
++    int type, a, b, down;
++};
++
++static struct {
++    DisplayChangeListener dcl;
++    uint32_t *pixels;
++    int width, height;
++    uint32_t frame;
++    struct browser_event ring[RING];
++    uint32_t head, tail;
++} s;
++
++EMSCRIPTEN_KEEPALIVE uint32_t *browser_pixels(void) { return s.pixels; }
++EMSCRIPTEN_KEEPALIVE int browser_width(void) { return s.width; }
++EMSCRIPTEN_KEEPALIVE int browser_height(void) { return s.height; }
++EMSCRIPTEN_KEEPALIVE uint32_t browser_frame(void)
++{
++    return qatomic_load_acquire(&s.frame);
++}
++
++/* The page's thread is the only writer of head. Returns 0 when full. */
++static int push(int type, int a, int b, int down)
++{
++    uint32_t head = s.head;
++
++    if (head - qatomic_load_acquire(&s.tail) == RING) {
++        return 0;
++    }
++    s.ring[head % RING] = (struct browser_event) { type, a, b, down };
++    qatomic_store_release(&s.head, head + 1);
++    return 1;
++}
++
++EMSCRIPTEN_KEEPALIVE int browser_pointer(int x, int y, int down)
++{
++    return push(EV_POINTER, x, y, down);
++}
++
++/* The number of a QKeyCode name such as "ret", or -1. */
++EMSCRIPTEN_KEEPALIVE int browser_qcode(const char *name)
++{
++    return qapi_enum_parse(&QKeyCode_lookup, name, -1, NULL);
++}
++
++EMSCRIPTEN_KEEPALIVE int browser_key(int qcode, int down)
++{
++    return push(EV_KEY, qcode, 0, down);
++}
++
++static void drain_events(void)
++{
++    static bool was_down;
++    uint32_t head = qatomic_load_acquire(&s.head);
++
++    while (s.tail != head) {
++        struct browser_event ev = s.ring[s.tail % RING];
++
++        qatomic_store_release(&s.tail, s.tail + 1);
++        if (ev.type == EV_KEY) {
++            if (ev.a > 0 && ev.a < Q_KEY_CODE__MAX) {
++                qemu_input_event_send_key_qcode(s.dcl.con, ev.a, ev.down);
++            }
++            continue;
++        }
++        qemu_input_queue_abs(s.dcl.con, INPUT_AXIS_X, ev.a, 0, s.width);
++        qemu_input_queue_abs(s.dcl.con, INPUT_AXIS_Y, ev.b, 0, s.height);
++        if (was_down == !!ev.down) {
++            qemu_input_event_sync();
++            continue;
++        }
++        was_down = !!ev.down;
++        qemu_input_queue_btn(s.dcl.con, INPUT_BUTTON_LEFT, was_down);
++        qemu_input_event_sync();
++        break; /* so that a short tap stays down for one refresh */
++    }
++}
++
++static void browser_update(DisplayChangeListener *dcl,
++                           int x, int y, int w, int h)
++{
++    DisplaySurface *surface = qemu_console_surface(dcl->con);
++    int row, col;
++
++    if (!s.pixels || surface_format(surface) != PIXMAN_x8r8g8b8) {
++        return;
++    }
++    w = MIN(w, s.width - x);
++    h = MIN(h, s.height - y);
++    for (row = y; row < y + h; row++) {
++        const uint32_t *from = (const uint32_t *)
++            ((uint8_t *)surface_data(surface) + row * surface_stride(surface));
++        uint32_t *to = s.pixels + row * s.width;
++
++        for (col = x; col < x + w; col++) {
++            uint32_t p = from[col];
++
++            to[col] = 0xff000000u | (p & 0xff00) |
++                      ((p >> 16) & 0xff) | ((p & 0xff) << 16);
++        }
++    }
++    qatomic_store_release(&s.frame, s.frame + 1);
++}
++
++static void browser_switch(DisplayChangeListener *dcl, DisplaySurface *surface)
++{
++    int w = surface_width(surface), h = surface_height(surface);
++
++    if (w != s.width || h != s.height) {
++        /* The page may still read the old buffer, so it is never freed. The
++         * N810 changes its mode once at most. */
++        s.pixels = g_new0(uint32_t, w * h);
++        s.width = w;
++        s.height = h;
++    }
++    browser_update(dcl, 0, 0, w, h);
++}
++
++static void browser_refresh(DisplayChangeListener *dcl)
++{
++    drain_events();
++    graphic_hw_update(dcl->con);
++}
++
++static const DisplayChangeListenerOps browser_ops = {
++    .dpy_name       = "browser",
++    .dpy_gfx_update = browser_update,
++    .dpy_gfx_switch = browser_switch,
++    .dpy_refresh    = browser_refresh,
++};
++
++static void browser_init(DisplayState *ds, DisplayOptions *opts)
++{
++    s.dcl.con = qemu_console_lookup_by_index(0);
++    s.dcl.ops = &browser_ops;
++    s.dcl.update_interval = REFRESH_MS;
++    register_displaychangelistener(&s.dcl);
++}
++
++static QemuDisplay qemu_display_browser = {
++    .type = DISPLAY_TYPE_BROWSER,
++    .init = browser_init,
++};
++
++static void register_browser(void)
++{
++    qemu_display_register(&qemu_display_browser);
++}
++
++type_init(register_browser);
+diff --git a/ui/meson.build b/ui/meson.build
+index 0ccb338..854fb67 100644
+--- a/ui/meson.build
++++ b/ui/meson.build
+@@ -3,6 +3,7 @@ specific_ss.add(when: ['CONFIG_SYSTEM_ONLY'], if_true: pixman)   # for the inclu
+ specific_ss.add(when: ['CONFIG_SYSTEM_ONLY'], if_true: opengl)   # for the include path
+ 
+ system_ss.add(png)
++system_ss.add(files('browser.c'))
+ system_ss.add(files(
+   'clipboard.c',
+   'console.c',
