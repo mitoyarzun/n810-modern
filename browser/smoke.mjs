@@ -16,10 +16,12 @@ const server = spawn(process.execPath, [path.join(here, 'serve.mjs'), path.join(
 await new Promise((resolve) => server.stdout.once('data', resolve));
 const browser = await chromium.launch();
 let failed = false;
-try {
+
+// Open the page, and wait for the tablet. The name goes before each result.
+async function start(name, query) {
   const page = await browser.newPage({ viewport: { width: 1000, height: 900 } });
   page.on('pageerror', (error) => { failed = true; console.error('page error:', error.message); });
-  await page.goto(`http://127.0.0.1:${port}/`);
+  await page.goto(`http://127.0.0.1:${port}/${query}`);
   await page.waitForFunction(() => window.emulatorTiming.ready !== undefined, undefined, { timeout: 60_000 });
 
   const canvas = page.locator('#screen');
@@ -31,13 +33,13 @@ try {
       if (performance.now() - start > seconds * 1000) throw new Error(`${what}: not after ${seconds} seconds`);
       await page.waitForTimeout(20);
     }
-    console.log(`${what}: ${((performance.now() - start) / 1000).toFixed(1)} s`);
+    console.log(`${name}, ${what}: ${((performance.now() - start) / 1000).toFixed(1)} s`);
   };
   const is = async (x, y, color) => (await pixel(x, y)).every((value, i) => Math.abs(value - color[i]) < 12);
   const changes = (...box) => area(...box).then((before) => async () => await area(...box) !== before);
-  const save = async (name) => {
+  const save = async (file) => {
     const data = await canvas.evaluate((c) => c.toDataURL('image/png'));
-    fs.writeFileSync(path.join(out, name), Buffer.from(data.split(',')[1], 'base64'));
+    fs.writeFileSync(path.join(out, `${name}-${file}`), Buffer.from(data.split(',')[1], 'base64'));
   };
   const tap = async (x, y) => {
     const box = await canvas.boundingBox();
@@ -60,10 +62,27 @@ try {
     await tap(600, item);
   };
 
-  await until('Tocata on the screen, after the state', tocata);
+  return { page, canvas, is, until, changes, save, tap, rest, tocata, desktop, openFromMenu, minimize, close, runningApp, tab, ORANGE, DARK, WHITE };
+}
+
+async function testDesktop(query) {
+  const { page, until, save, rest, tocata, desktop, openFromMenu } = await start('desktop', query);
+  await until('the wallpaper', desktop);
+  console.log(`desktop, seconds after the page opened: ${await page.evaluate(() => (performance.now() / 1000).toFixed(1))}`);
+  await rest(1);
+  await save('start.png');
+  await openFromMenu(58, 58);
+  await until('Tocata, opened from the menu', tocata, 60);
+  await rest(2);
+  await save('tocata.png');
+}
+
+async function testTocata() {
+  const { page, canvas, is, until, changes, save, tap, rest, tocata, desktop, openFromMenu, minimize, close, runningApp, tab, ORANGE, DARK, WHITE } = await start('tocata', '?app=tocata');
+  await until('on the screen, after the state', tocata);
   const drawn = await page.evaluate(() => performance.now() / 1000);
   const timing = await page.evaluate(() => window.emulatorTiming);
-  console.log('seconds after the page opened:', JSON.stringify({ ...timing, drawn }, (_, v) => typeof v === 'number' ? Math.round(v * 10) / 10 : v));
+  console.log('tocata, seconds after the page opened:', JSON.stringify({ ...timing, drawn }, (_, v) => typeof v === 'number' ? Math.round(v * 10) / 10 : v));
   await rest(1);
   await save('tocata.png');
   await page.screenshot({ path: path.join(out, 'page.png') });
@@ -121,6 +140,11 @@ try {
   await save('terminal.png');
   await tap(...close);
   await until('X Terminal closes', tocata, 30);
+}
+
+try {
+  // An unknown name must open the desktop too.
+  await Promise.all([testTocata(), testDesktop('').then(() => testDesktop('?app=unknown'))]);
 } catch (error) {
   failed = true;
   console.error(error.message);

@@ -1,6 +1,8 @@
 #!/bin/sh
 # Starts the desktop with Maemo's own scripts, but without the services that
-# are closed or need hardware that QEMU does not have. Then it starts Tocata.
+# are closed or need hardware that QEMU does not have. Then it opens the program
+# that the kernel parameter app=<name> selects, if any: the name of its file in
+# /usr/share/applications/hildon, without .desktop.
 # Lines that start with @ go to the serial port, where the web page reads them.
 export PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin HOME=/root
 mount -t proc proc /proc
@@ -17,9 +19,12 @@ ifconfig lo 127.0.0.1
 echo 0 >/proc/sys/vm/overcommit_memory
 : >/tmp/dsmetool.log; chmod 666 /tmp/dsmetool.log
 
-settle=12
+app= settle=12
 for word in $(cat /proc/cmdline); do
-  case $word in settle=*) settle=${word#settle=} ;; esac
+  case $word in
+    app=*) app=${word#app=} ;;
+    settle=*) settle=${word#settle=} ;;
+  esac
 done
 start() { /etc/init.d/$1 start >/tmp/init-$1.log 2>&1; echo "@$1"; }
 
@@ -32,12 +37,14 @@ DISPLAY=:0 xkbcomp -w 0 /etc/n810.xkm :0 >/dev/null 2>&1
 start hildon-desktop
 sleep 14
 
-cat >/tmp/start-app <<'A'
+if [ "$app" ]; then
+  cat >/tmp/start-app <<A
 source /etc/osso-af-init/af-defines.sh
-cd $HOME
-$(sed -n 's/^Exec=//p' /usr/share/applications/hildon/tocata.desktop) >/tmp/app.log 2>&1 &
+cd /home/user
+$(sed -n 's/^Exec=//p' /usr/share/applications/hildon/$app.desktop) >/tmp/app.log 2>&1 &
 A
-su - user -c "sh /tmp/start-app"
+  su - user -c "sh /tmp/start-app"
+fi
 sleep $settle
 
 # For the saved state: fill the free memory with zeros, because old data there

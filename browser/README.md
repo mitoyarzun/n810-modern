@@ -1,9 +1,8 @@
 # The N810 in a web page
 
 `web/` is a page that starts an emulated Nokia N810 with the desktop of Maemo
-4.1: the menu, the Application manager, the Control panel, a terminal, and
-[Tocata](https://github.com/mitoyarzun/tocata), which is open at the start. It
-is a real emulator: QEMU, compiled to WebAssembly, runs the 2.6.21 kernel and
+4.1: the menu, the Application manager, the Control panel, a terminal and
+[Tocata](https://github.com/mitoyarzun/tocata). It is a real emulator: QEMU, compiled to WebAssembly, runs the 2.6.21 kernel and
 Maemo's own ARM programs. Nothing runs on a server.
 
 The page does not wait for Linux to start. It loads the state of a tablet that
@@ -18,6 +17,7 @@ browser/build-terminal.sh                         # X Terminal, from its source
 sudo browser/build-system.py --firmware ROOTFS --modules MODULES --kernel ZIMAGE \
   PACKAGE.deb... browser/build/osso-xterm.deb
 browser/save-state.py                             # starts it once, and saves it
+browser/save-state.py --app tocata                # the same with Tocata open
 node browser/serve.mjs                            # http://127.0.0.1:8090/
 node browser/smoke.mjs                            # the test, with Playwright
 ```
@@ -32,8 +32,15 @@ node browser/smoke.mjs                            # the test, with Playwright
 - `build-system.py` uses `chroot`, so it needs root, and also
   `qemu-user-static`, `gcc-arm-linux-gnueabi`, `librsvg2-bin` and `e2fsprogs`.
 
-Build the card and the saved state together: the state has references to blocks
-of the card.
+## Show a program
+
+The page opens the desktop. `?app=<name>` opens it with a program already
+running: https://n810.72.cl/?app=tocata. To add one, give its package to
+`build-system.py`, and run `save-state.py --app <name>`, where the name is that of
+its file in `/usr/share/applications/hildon`, without `.desktop`.
+
+Save all the states again after each build of the card, because they have
+references to its blocks.
 
 Any static web host can serve `web/`. QEMU needs shared memory, which needs two
 HTTP headers. If the host does not send them, `isolation.js` adds them.
@@ -46,8 +53,9 @@ with the files on the same machine, so without the time of the download:
 
 | | |
 |---|---|
-| Download | 28.3 MB |
-| Tocata on the desktop, after the page opened | 3.2 s |
+| Download | 27.3 MB, or 28.3 MB with Tocata open |
+| The desktop, after the page opened | 2.8 s |
+| Tocata on the desktop, with `?app=tocata`, after the page opened | 3.2 s |
 | Memory of the browser tab | 695 MB |
 | Next track, until its title shows | 2.2 s |
 | Tap on the Search tab, until it is orange | 2.1 s |
@@ -55,7 +63,7 @@ with the files on the same machine, so without the time of the download:
 | Open Tocata from the menu | 13.7 s |
 | Open X Terminal from the menu | 17.4 s |
 
-The page opened 28 times of 28.
+The page opened every time in 44 tries.
 
 Not tested: Firefox, Safari, a real phone, and other computers. These times say
 nothing about the speed of a real N810.

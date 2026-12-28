@@ -154,9 +154,12 @@
     await window.isolating;
     if (!window.crossOriginIsolated) throw new Error('This browser does not allow shared memory here.');
     const sizes = await (await fetch('sizes.json')).json();
-    // The saved state has the desktop and Tocata ready on the screen. The card
+    // Each saved state is a tablet that is ready: desktop.state.gz has the
+    // desktop, and ?app=<name> takes the one with that program open. The card
     // has the system, for all that the tablet reads later.
-    const files = ['qemu-system-arm.wasm.gz', 'tablet.state.gz', 'card.img.gz'];
+    const app = `${new URLSearchParams(location.search).get('app')}.state.gz`;
+    const saved = Object.hasOwn(sizes, app) ? app : 'desktop.state.gz';
+    const files = ['qemu-system-arm.wasm.gz', saved, 'card.img.gz'];
     const total = files.reduce((sum, name) => sum + sizes[name], 0);
     let bytes = 0;
     const onBytes = (count) => {

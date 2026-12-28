@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""Start the tablet on this computer and save it when the desktop and Tocata are ready.
+"""Start the tablet on this computer and save it when the desktop is ready.
 
-    save-state.py [--qemu build/browser-qemu/native/qemu-system-arm] [--settle SECONDS]
+    save-state.py [--app NAME] [--qemu build/browser-qemu/native/qemu-system-arm] [--settle SECONDS]
 
 It needs the files that build-system.py makes in build/, and the native QEMU
 that build-qemu.sh makes from the same source as the browser's.
-It writes web/tablet.state.gz, and web/sizes.json for the progress bar.
+It writes web/desktop.state.gz, or web/NAME.state.gz with that program open, which
+the page loads for ?app=NAME. NAME is a file in /usr/share/applications/hildon.
+It also writes web/sizes.json, for the progress bar and as the list of states.
 """
 import argparse, gzip, json, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 WEB = HERE / 'web'
-FILES = ['qemu-system-arm.wasm.gz', 'tablet.state.gz', 'card.img.gz']
 
 
 def ask(connection, command):
@@ -31,6 +32,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--qemu', type=Path, default=HERE.parent / 'build/browser-qemu/native/qemu-system-arm')
     parser.add_argument('--build', type=Path, default=HERE / 'build', help='the folder with zImage, initramfs and card.img')
+    parser.add_argument('--app', help='the program to open')
     parser.add_argument('--settle', type=int, default=12, help='seconds from the start of the app until it is complete')
     args = parser.parse_args()
 
@@ -41,7 +43,7 @@ def main():
             args.qemu, '-M', f'n810,save-state={folder}/state', '-m', '128', '-accel', 'tcg',
             '-kernel', args.build / 'zImage', '-initrd', args.build / 'initramfs',
             '-drive', f'file={args.build}/card.img,if=sd,format=raw',
-            '-append', f'console=ttyS0,115200n8 quiet settle={args.settle}',
+            '-append', f'console=ttyS0,115200n8 quiet settle={args.settle}' + (f' app={args.app}' if args.app else ''),
             '-serial', f'file:{serial}', '-display', 'none', '-no-reboot',
             '-qmp', f'unix:{folder}/qmp,server,nowait'])
         end = time.monotonic() + 150 + args.settle
@@ -60,9 +62,10 @@ def main():
         qemu.wait(30)
         state = (folder / 'state').read_bytes()
 
-    out = WEB / 'tablet.state.gz'
+    out = WEB / f'{args.app or "desktop"}.state.gz'
     out.write_bytes(gzip.compress(state, 9, mtime=0))
-    (WEB / 'sizes.json').write_text(json.dumps({name: (WEB / name).stat().st_size for name in FILES}) + '\n')
+    names = ['qemu-system-arm.wasm.gz', 'card.img.gz', *sorted(path.name for path in WEB.glob('*.state.gz'))]
+    (WEB / 'sizes.json').write_text(json.dumps({name: (WEB / name).stat().st_size for name in names}) + '\n')
     print(f'{out}: {len(state) / 1e6:.1f} MB, {out.stat().st_size / 1e6:.1f} MB compressed')
 
 
