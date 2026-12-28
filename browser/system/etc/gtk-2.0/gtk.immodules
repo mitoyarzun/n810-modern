@@ -1,0 +1,2 @@
+# Empty: the daemon and the keyboards of Hildon's input method are closed, and
+# its module swallows every key when they are not there. See keys.c.

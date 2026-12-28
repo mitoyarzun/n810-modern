@@ -12,7 +12,6 @@
   const timing = (window.emulatorTiming = {});
   const mark = (name) => { timing[name] ??= (performance.now() - started) / 1000; };
   const say = (text) => { $('status').textContent = text; };
-  const query = new URLSearchParams(location.search);
 
   // The keys of the N810 that have no character, by KeyboardEvent.code.
   // QEMU's names are QKeyCodes, and Fn is "alt" there.
@@ -147,8 +146,7 @@
     log.textContent += line + '\n';
     const event = /^@(\w+)/.exec(line);
     if (event) mark(event[1]);
-    if (event?.[1] === 'x') say('Starting the app…');
-    if (event?.[1] === 'app') cover.hidden = true;
+    if (event?.[1] === 'ready') cover.hidden = true;
     if (line.includes('Kernel panic')) { cover.hidden = false; say('The kernel stopped. Reload the page to start again.'); }
   }
 
@@ -156,9 +154,9 @@
     await window.isolating;
     if (!window.crossOriginIsolated) throw new Error('This browser does not allow shared memory here.');
     const sizes = await (await fetch('sizes.json')).json();
-    // The saved state has Tocata ready on the screen. ?boot starts Linux instead.
-    const boot = query.has('boot') || query.has('append');
-    const files = ['qemu-system-arm.wasm.gz', ...(boot ? ['zImage.gz', 'system.cpio.gz'] : ['tocata.state.gz'])];
+    // The saved state has the desktop and Tocata ready on the screen. The card
+    // has the system, for all that the tablet reads later.
+    const files = ['qemu-system-arm.wasm.gz', 'tablet.state.gz', 'card.img.gz'];
     const total = files.reduce((sum, name) => sum + sizes[name], 0);
     let bytes = 0;
     const onBytes = (count) => {
@@ -166,9 +164,9 @@
       progress.value = Math.min(1, bytes / total);
       say(`Downloading… ${(bytes / 1e6).toFixed(1)} of ${(total / 1e6).toFixed(1)} MB`);
     };
-    const [wasm, ...images] = await Promise.all(files.map((name) => download(name, onBytes)));
+    const [wasm, state, card] = await Promise.all(files.map((name) => download(name, onBytes)));
     mark('downloaded');
-    say(boot ? 'Starting the kernel…' : 'Waking up the tablet…');
+    say('Waking up the tablet…');
     progress.removeAttribute('value');
 
     window.Module = {
@@ -176,21 +174,15 @@
       mainScriptUrlOrBlob: 'qemu-system-arm.js',
       arguments: [
         '-m', '128', '-accel', 'tcg,tb-size=100',
-        ...(boot ? ['-M', 'n810', '-kernel', '/zImage', '-initrd', '/system.cpio',
-          '-append', `console=ttyS0,115200n8 quiet ${query.get('append') ?? ''}`]
-          // QEMU wants a kernel, and the saved memory replaces it.
-          : ['-M', 'n810,load-state=/state', '-kernel', '/nothing']),
+        // QEMU wants a kernel, and the saved memory replaces it.
+        '-M', 'n810,load-state=/state', '-kernel', '/nothing',
+        '-drive', 'file=/card.img,if=sd,format=raw',
         '-serial', 'file:/dev/stdout', '-monitor', 'none', '-display', 'browser', '-no-reboot',
       ],
       preRun: [() => {
-        if (boot) {
-          Module.FS.writeFile('/zImage', images[0]);
-          Module.FS.writeFile('/system.cpio', images[1]);
-        } else {
-          Module.FS.writeFile('/state', images[0], { canOwn: true });
-          Module.FS.writeFile('/nothing', new Uint8Array(4096));
-        }
-        images.length = 0;
+        Module.FS.writeFile('/state', state, { canOwn: true });
+        Module.FS.writeFile('/card.img', card, { canOwn: true });
+        Module.FS.writeFile('/nothing', new Uint8Array(4096));
       }],
       onRuntimeInitialized: () => { mark('qemu'); connectScreen(Module); connectInput(Module); },
       onAbort: () => { cover.hidden = false; say('The emulator stopped. Reload the page to start again.'); },

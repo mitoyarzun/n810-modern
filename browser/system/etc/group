@@ -1,1 +1,14 @@
 root:x:0:
+adm:x:4:
+tty:x:5:
+mail:x:8:
+dialout:x:20:user,messagebus
+audio:x:29:user
+staff:x:50:
+video:x:44:user
+plugdev:x:46:
+users:x:29999:
+messagebus:x:30000:
+haldaemon:x:30001:
+powerdev:x:30002:
+nogroup:x:65534:

@@ -1,3 +1,20 @@
+diff --git a/block/file-posix.c b/block/file-posix.c
+index 68cf28a..47f7238 100644
+--- a/block/file-posix.c
++++ b/block/file-posix.c
+@@ -2431,7 +2431,12 @@ out:
+ 
+ static int coroutine_fn raw_thread_pool_submit(ThreadPoolFunc func, void *arg)
+ {
++#ifdef EMSCRIPTEN
++    /* Files are in memory there: a worker thread only adds delay and risk. */
++    return func(arg);
++#else
+     return thread_pool_submit_co(func, arg);
++#endif
+ }
+ 
+ /*
 diff --git a/configs/devices/arm-softmmu/n810.mak b/configs/devices/arm-softmmu/n810.mak
 new file mode 100644
 index 0000000..d737e24
@@ -6,7 +23,7 @@ index 0000000..d737e24
 @@ -0,0 +1 @@
 +CONFIG_NSERIES=y
 diff --git a/hw/arm/nseries.c b/hw/arm/nseries.c
-index 35aff46..5d87a2b 100644
+index 35aff46..b501fb5 100644
 --- a/hw/arm/nseries.c
 +++ b/hw/arm/nseries.c
 @@ -27,6 +27,7 @@
@@ -24,7 +41,7 @@ index 35aff46..5d87a2b 100644
 +    dinfo = drive_get(IF_MTD, 0, 0);
 +    if (!dinfo) {
 +        /*
-+         * The system runs from an initramfs. An empty flash would take 264 MB
++         * The system is on a memory card. An empty flash would take 264 MB
 +         * of the web page, and Linux scans all of it for bad blocks.
 +         */
 +        return;
@@ -76,6 +93,159 @@ index 35aff46..5d87a2b 100644
  }
  
  static const TypeInfo n810_type = {
+diff --git a/hw/dma/omap_dma.c b/hw/dma/omap_dma.c
+index 77797a6..8aa4222 100644
+--- a/hw/dma/omap_dma.c
++++ b/hw/dma/omap_dma.c
+@@ -23,6 +23,8 @@
+ #include "hw/arm/omap.h"
+ #include "hw/irq.h"
+ #include "hw/arm/soc_dma.h"
++#include "exec/address-spaces.h"
++#include "sysemu/saved-state.h"
+ 
+ struct omap_dma_channel_s {
+     /* transfer data */
+@@ -65,6 +67,7 @@ struct omap_dma_channel_s {
+     int src_sync;
+     int pending_request;
+     int waiting_end_prog;
++    int prepared;
+     uint16_t cpc;
+     int set_update;
+ 
+@@ -376,6 +379,46 @@ static void omap_dma_transfer_generic(struct soc_dma_ch_s *dma)
+     uint16_t status = ch->status;
+ #endif
+ 
++#ifndef MULTI_REQ
++    if (saved_state_replaying && !ch->constant_fill && !a->elem_delta[0] &&
++        !a->frame_delta[0]) {
++        /* From a device to memory: only the device matters. */
++        MemoryRegionSection from, to;
++
++        from = memory_region_find(get_system_memory(), a->src, ch->data_type);
++        to = memory_region_find(get_system_memory(), a->dest, ch->data_type);
++        if (from.mr && to.mr && !memory_region_is_ram(from.mr) &&
++            memory_region_is_ram(to.mr)) {
++            for (; bytes > 0; bytes -= ch->data_type) {
++                uint64_t data;
++
++                memory_region_dispatch_read(from.mr, from.offset_within_region,
++                                            &data, size_memop(ch->data_type) | MO_LE,
++                                            MEMTXATTRS_UNSPECIFIED);
++            }
++        }
++        if (from.mr) {
++            memory_region_unref(from.mr);
++        }
++        if (to.mr) {
++            memory_region_unref(to.mr);
++        }
++        if (bytes <= 0) {
++            int elements = a->element + dma->bytes / ch->data_type;
++            int frames = elements / a->elements;
++
++            a->dest += dma->bytes / ch->data_type * a->elem_delta[1] +
++                       frames * a->frame_delta[1];
++            a->element = elements % a->elements;
++            a->frame += frames;
++            if (!ch->sync && frames) {
++                ch->cpc = a->dest & 0xffff;
++            }
++            return;
++        }
++    }
++#endif
++
+     do {
+         /* Transfer a single element */
+         /* FIXME: check the endianness */
+@@ -1685,7 +1728,10 @@ static void omap_dma_interrupts_4_update(struct omap_dma_s *s)
+ 
+     for (bmp = 0, bit = 1; bit; ch ++, bit <<= 1)
+         if (ch->status) {
+-            bmp |= bit;
++            /* SYNC and other events that CICR leaves out don't interrupt */
++            if (ch->status & ch->interrupts) {
++                bmp |= bit;
++            }
+             ch->cstatus |= ch->status;
+             ch->status = 0;
+         }
+@@ -1878,6 +1924,15 @@ static void omap_dma4_write(void *opaque, hwaddr addr,
+         irqn ++;
+         /* fall through */
+     case 0x08:	/* DMA4_IRQSTATUS_L0 */
++        /*
++         * The guest acknowledges CSR first, then this register.  An event
++         * that came between the two is still in CSR: don't lose it.
++         */
++        for (chnum = 0; chnum < 32; chnum++) {
++            if (s->ch[chnum].cstatus & s->ch[chnum].interrupts) {
++                value &= ~(1u << chnum);
++            }
++        }
+         s->irqstat[irqn] &= ~value;
+         if (!s->irqstat[irqn])
+             qemu_irq_lower(s->irq[irqn]);
+@@ -1962,10 +2017,20 @@ static void omap_dma4_write(void *opaque, hwaddr addr,
+         ch->sync = (value & 0x001f) | ((value >> 14) & 0x0060);
+         /* XXX must be 0x01 for CamDMA */
+ 
+-        if (value & 0x0080)
+-            omap_dma_enable_channel(s, ch);
+-        else
++        /*
++         * Linux writes the enable bit twice in a row (an erratum of ES2.0).
++         * Here the whole transfer can be done after the first write, and the
++         * second one must not start it again.  So a channel starts only if
++         * it was prepared (CICR written or the enable bit cleared) since its
++         * last start, which Linux does for each transfer.
++         */
++        if (!(value & 0x0080)) {
++            ch->prepared = 1;
+             omap_dma_disable_channel(s, ch);
++        } else if (ch->prepared) {
++            ch->prepared = 0;
++            omap_dma_enable_channel(s, ch);
++        }
+ 
+         break;
+ 
+@@ -1976,6 +2041,7 @@ static void omap_dma4_write(void *opaque, hwaddr addr,
+ 
+     case 0x08:	/* DMA4_CICR */
+         ch->interrupts = value & 0x09be;
++        ch->prepared = 1;
+         break;
+ 
+     case 0x0c:	/* DMA4_CSR */
+diff --git a/hw/dma/soc_dma.c b/hw/dma/soc_dma.c
+index 3a43005..78d322f 100644
+--- a/hw/dma/soc_dma.c
++++ b/hw/dma/soc_dma.c
+@@ -95,9 +95,18 @@ static void soc_dma_ch_run(void *opaque)
+ {
+     struct soc_dma_ch_s *ch = (struct soc_dma_ch_s *) opaque;
+ 
++    /*
++     * A synchronized channel moves one small packet each time.  When the
++     * device already asks for the next one, continue here rather than
++     * through a timer, which costs a trip around the main loop.
++     */
++    int more = 1024;
++
+     ch->running = 1;
+-    ch->dma->setup_fn(ch);
+-    ch->transfer_fn(ch);
++    do {
++        ch->dma->setup_fn(ch);
++        ch->transfer_fn(ch);
++    } while (ch->enable && --more);
+     ch->running = 0;
+ 
+     if (ch->enable)
 diff --git a/hw/input/lm832x.c b/hw/input/lm832x.c
 index 19a646d..bbc4f09 100644
 --- a/hw/input/lm832x.c
@@ -164,6 +334,38 @@ index db2b80e..9032d43 100644
      }
      s->pressure = !!buttons_state;
  
+diff --git a/hw/sd/sd.c b/hw/sd/sd.c
+index 1106ff7..1030c71 100644
+--- a/hw/sd/sd.c
++++ b/hw/sd/sd.c
+@@ -36,6 +36,7 @@
+ #include "hw/irq.h"
+ #include "hw/registerfields.h"
+ #include "sysemu/block-backend.h"
++#include "sysemu/saved-state.h"
+ #include "hw/sd/sd.h"
+ #include "hw/sd/sdcard_legacy.h"
+ #include "migration/vmstate.h"
+@@ -784,6 +785,9 @@ void sd_set_cb(SDState *sd, qemu_irq readonly, qemu_irq insert)
+ static void sd_blk_read(SDState *sd, uint64_t addr, uint32_t len)
+ {
+     trace_sdcard_read_block(addr, len);
++    if (saved_state_replaying) {
++        return;
++    }
+     if (!sd->blk || blk_pread(sd->blk, addr, len, sd->data, 0) < 0) {
+         fprintf(stderr, "sd_blk_read: read error on host side\n");
+     }
+@@ -2006,7 +2010,8 @@ uint8_t sd_read_byte(SDState *sd)
+     uint8_t ret;
+     uint32_t io_len;
+ 
+-    if (!sd->blk || !blk_is_inserted(sd->blk) || !sd->enable)
++    if (!sd->blk || !sd->enable ||
++        (!saved_state_replaying && !blk_is_inserted(sd->blk)))
+         return 0x00;
+ 
+     if (sd->state != sd_sendingdata_state) {
 diff --git a/include/qemu/main-loop.h b/include/qemu/main-loop.h
 index 68e70e6..834cfa0 100644
 --- a/include/qemu/main-loop.h
@@ -201,10 +403,10 @@ index 9a366e5..35416dd 100644
   * @type: the clock type
 diff --git a/include/sysemu/saved-state.h b/include/sysemu/saved-state.h
 new file mode 100644
-index 0000000..f7a3260
+index 0000000..27f2f6b
 --- /dev/null
 +++ b/include/sysemu/saved-state.h
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,32 @@
 +/*
 + * Start a machine from a saved state, for machines whose devices have no
 + * migration support. See system/saved-state.c.
@@ -224,6 +426,12 @@ index 0000000..f7a3260
 +
 +/* True while memory accesses are recorded. */
 +extern bool saved_state_recording;
++
++/*
++ * True while the devices of a new machine get the recorded accesses. Data that
++ * only goes to memory does not matter then: memory is loaded afterwards.
++ */
++extern bool saved_state_replaying;
 +
 +/* Around each access of the CPU to a device. */
 +void saved_state_begin_access(MemoryRegion *mr, hwaddr addr, uint64_t data,
@@ -324,10 +532,10 @@ index 3a64dd8..35c98ac 100644
  
 diff --git a/system/saved-state.c b/system/saved-state.c
 new file mode 100644
-index 0000000..71fe164
+index 0000000..34f9be5
 --- /dev/null
 +++ b/system/saved-state.c
-@@ -0,0 +1,352 @@
+@@ -0,0 +1,406 @@
 +/*
 + * Start a machine from a saved state, for machines whose devices have no
 + * migration support, such as the N810.
@@ -338,13 +546,16 @@ index 0000000..71fe164
 + * its time. To load, the same list goes to the devices of a new machine. That
 + * takes much less time than the guest took, because no guest code runs.
 + *
-+ * The devices must depend on nothing else: no input, disk or network before
-+ * the state is saved. DMA reads the final memory while the list is replayed,
++ * The devices must depend on nothing else: no input or network before the
++ * state is saved. A memory card can be read, but not written, and the machine
++ * that loads the state needs the same card. No read may be under way when the
++ * state is saved. DMA reads the final memory while the list is replayed,
 + * so memory is loaded again at the end.
 + *
 + * SPDX-License-Identifier: GPL-2.0-or-later
 + */
 +#include "qemu/osdep.h"
++#include "qemu/cutils.h"
 +#include "qemu/error-report.h"
 +#include "qemu/main-loop.h"
 +#include "qemu/seqlock.h"
@@ -359,12 +570,14 @@ index 0000000..71fe164
 +#include "io/channel-buffer.h"
 +#include "migration/qemu-file.h"
 +#include "migration/vmstate.h"
++#include "sysemu/block-backend.h"
++#include "sysemu/blockdev.h"
 +#include "sysemu/cpus.h"
 +#include "sysemu/cpu-timers-internal.h"
 +#include "sysemu/runstate.h"
 +#include "sysemu/saved-state.h"
 +
-+#define MAGIC 0x31303853 /* "S801" */
++#define MAGIC 0x32303853 /* "S802" */
 +#define PAGE 4096
 +
 +/*
@@ -374,6 +587,7 @@ index 0000000..71fe164
 +enum { TIMERS, READ, WRITE, END };
 +
 +bool saved_state_recording;
++bool saved_state_replaying;
 +static const char *path;
 +static GByteArray *events;
 +static int depth;              /* events in events are not recorded */
@@ -463,9 +677,41 @@ index 0000000..71fe164
 +    qemu_clock_frozen = 0;
 +}
 +
++static BlockBackend *card(void)
++{
++    DriveInfo *drive = drive_get(IF_SD, 0, 0);
++
++    return drive ? blk_by_legacy_dinfo(drive) : NULL;
++}
++
++/* The blocks of the card, by their contents. */
++static GHashTable *card_blocks(void)
++{
++    GHashTable *table = g_hash_table_new_full(g_bytes_hash, g_bytes_equal,
++                                              (GDestroyNotify)g_bytes_unref, NULL);
++    BlockBackend *blk = card();
++    int64_t count = blk ? blk_getlength(blk) / PAGE : 0, i;
++
++    for (i = 0; i < count; i++) {
++        uint8_t data[PAGE];
++
++        if (blk_pread(blk, i * PAGE, PAGE, data, 0) < 0) {
++            break;
++        }
++        if (!buffer_is_zero(data, PAGE)) {
++            g_hash_table_insert(table, g_bytes_new(data, PAGE), GSIZE_TO_POINTER(i + 1));
++        }
++    }
++    return table;
++}
++
++/*
++ * Each page has its number plus one, times two; the last bit says that the
++ * number of a block of the card follows, instead of the data.
++ */
 +static void put_ram(GByteArray *out)
 +{
-+    static const uint8_t zeros[PAGE];
++    g_autoptr(GHashTable) blocks = card_blocks();
 +    RAMBlock *block;
 +
 +    RAMBLOCK_FOREACH(block) {
@@ -476,9 +722,16 @@ index 0000000..71fe164
 +        for (page = 0; page < pages; page++) {
 +            const uint8_t *data = block->host + (size_t)page * PAGE;
 +
-+            if (memcmp(data, zeros, PAGE)) {
-+                put_number(out, page + 1);
-+                g_byte_array_append(out, data, PAGE);
++            if (!buffer_is_zero(data, PAGE)) {
++                g_autoptr(GBytes) bytes = g_bytes_new_static(data, PAGE);
++                gsize found = GPOINTER_TO_SIZE(g_hash_table_lookup(blocks, bytes));
++
++                put_number(out, (uint64_t)(page + 1) << 1 | !!found);
++                if (found) {
++                    put_number(out, found - 1);
++                } else {
++                    g_byte_array_append(out, data, PAGE);
++                }
 +            }
 +        }
 +        put_number(out, 0);
@@ -501,8 +754,15 @@ index 0000000..71fe164
 +        }
 +        memset(block->host, 0, block->used_length);
 +        while ((page = get_number(in))) {
-+            memcpy(block->host + (size_t)(page - 1) * PAGE, *in, PAGE);
-+            *in += PAGE;
++            uint8_t *to = block->host + (size_t)((page >> 1) - 1) * PAGE;
++
++            if (!(page & 1)) {
++                memcpy(to, *in, PAGE);
++                *in += PAGE;
++            } else if (blk_pread(card(), get_number(in) * PAGE, PAGE, to, 0) < 0) {
++                error_report("saved state: cannot read the card");
++                return false;
++            }
 +        }
 +    }
 +    return true;
@@ -625,7 +885,9 @@ index 0000000..71fe164
 +    }
 +    /* The clock starts after this handler, but its timers must run now. */
 +    qemu_clock_enable(QEMU_CLOCK_VIRTUAL, true);
++    saved_state_replaying = true;
 +    replay(in, header[1]);
++    saved_state_replaying = false;
 +    get_ram(&ram);
 +
 +    buffer = qio_channel_buffer_new(cpu_size);
@@ -1109,6 +1371,31 @@ index 797b640..cd032a5 100644
  
      replay_mutex_lock();
      qemu_mutex_lock_iothread();
+diff --git a/util/qemu-coroutine.c b/util/qemu-coroutine.c
+index 5fd2dba..75cdc0d 100644
+--- a/util/qemu-coroutine.c
++++ b/util/qemu-coroutine.c
+@@ -100,6 +100,20 @@ static void coroutine_delete(Coroutine *co)
+     co->caller = NULL;
+ 
+     if (IS_ENABLED(CONFIG_COROUTINE_POOL)) {
++#ifdef EMSCRIPTEN
++        /*
++         * A coroutine stays with its thread: Asyncify numbers the functions to
++         * rewind for each thread, so another thread cannot resume it. Memory
++         * is short too, and each stack is 1 MB.
++         */
++        if (get_alloc_pool_size() < 4) {
++            QSLIST_INSERT_HEAD(get_ptr_alloc_pool(), co, pool_next);
++            set_alloc_pool_size(get_alloc_pool_size() + 1);
++            return;
++        }
++        qemu_coroutine_delete(co);
++        return;
++#endif
+         if (release_pool_size < qatomic_read(&pool_max_size) * 2) {
+             QSLIST_INSERT_HEAD_ATOMIC(&release_pool, co, pool_next);
+             qatomic_inc(&release_pool_size);
 diff --git a/util/qemu-timer.c b/util/qemu-timer.c
 index 6a0de33..8fc9714 100644
 --- a/util/qemu-timer.c

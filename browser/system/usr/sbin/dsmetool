@@ -1,0 +1,12 @@
+#!/bin/sh
+# In the place of Nokia's closed one, which asks DSME to start a program and to
+# watch it: this only starts it.
+log=/tmp/dsmetool.log
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -r|-t) shift; [ -n "${1:-}" ] && sh -c "$1" >>"$log" 2>&1 & ;;
+    -k|-n) shift ;;
+  esac
+  shift
+done
+exit 0

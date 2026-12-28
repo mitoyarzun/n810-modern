@@ -1,0 +1,50 @@
+#!/bin/sh
+# Starts the desktop with Maemo's own scripts, but without the services that
+# are closed or need hardware that QEMU does not have. Then it starts Tocata.
+# Lines that start with @ go to the serial port, where the web page reads them.
+export PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin HOME=/root
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs -o mode=1777,size=40m tmpfs /tmp
+# The card is read-only: what programs change stays in memory.
+mount -t tmpfs -o mode=755,size=60m tmpfs /rw
+for d in home etc var media; do cp -a /$d /rw/; mount --bind /rw/$d /$d; done
+mkdir -p /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts
+chmod 1777 /var/tmp /dev/shm
+hostname n810
+ifconfig lo 127.0.0.1
+echo 0 >/proc/sys/vm/overcommit_memory
+: >/tmp/dsmetool.log; chmod 666 /tmp/dsmetool.log
+
+settle=12
+for word in $(cat /proc/cmdline); do
+  case $word in settle=*) settle=${word#settle=} ;; esac
+done
+start() { /etc/init.d/$1 start >/tmp/init-$1.log 2>&1; echo "@$1"; }
+
+echo "@init"
+for service in dbus hal x-server af-services maemo-launcher; do start $service; done
+start af-startup & # it does not return
+sleep 8
+n810-keys &
+DISPLAY=:0 xkbcomp -w 0 /etc/n810.xkm :0 >/dev/null 2>&1
+start hildon-desktop
+sleep 14
+
+cat >/tmp/start-app <<'A'
+source /etc/osso-af-init/af-defines.sh
+cd $HOME
+$(sed -n 's/^Exec=//p' /usr/share/applications/hildon/tocata.desktop) >/tmp/app.log 2>&1 &
+A
+su - user -c "sh /tmp/start-app"
+sleep $settle
+
+# For the saved state: fill the free memory with zeros, because old data there
+# would only make the file larger.
+free=$(sed -n 's/^MemFree: *\([0-9]*\) kB/\1/p' /proc/meminfo)
+mount -t tmpfs -o size=100% tmpfs /mnt
+dd if=/dev/zero of=/mnt/zeros bs=1024 count=$((free - 3072)) 2>/dev/null
+rm /mnt/zeros; umount /mnt; sleep 1
+echo "@ready"
+while :; do sleep 1000; done

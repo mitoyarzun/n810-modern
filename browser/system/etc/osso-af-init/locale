@@ -1,0 +1,2 @@
+unset LC_ALL LANGUAGE
+export LANG=en_GB LC_MESSAGES=en_GB

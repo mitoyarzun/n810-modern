@@ -1,4 +1,6 @@
-# Made by build-qemu.sh and build-system.py
+# Made by the build scripts
+build/
+web/notices.txt
 web/qemu-system-arm*
 web/*.gz
 web/sizes.json

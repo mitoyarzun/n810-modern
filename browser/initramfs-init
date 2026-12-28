@@ -1,0 +1,19 @@
+#!/bin/sh
+# The first program of the emulated tablet: it finds the memory card that has
+# the system, and starts sbin/n810-init there.
+b=/bin/busybox
+$b mount -t proc proc /proc
+$b insmod /mbcache.ko
+$b insmod /ext2.ko
+i=0
+while ! $b grep -q mmcblk0 /proc/partitions; do
+  $b sleep 1; i=$((i+1)); [ $i = 10 ] && { echo "no memory card"; exec $b sh; }
+done
+major=$($b sed -n 's/^ *\([0-9]*\) mmc.*/\1/p' /proc/devices)
+$b mknod /dev/mmcblk0 b $major 0
+$b mount -t ext2 -o ro,noatime /dev/mmcblk0 /new
+$b mount -t tmpfs -o mode=755 tmpfs /new/dev
+$b cp -a /dev/. /new/dev/
+$b umount /proc
+cd /new
+exec $b chroot . /sbin/n810-init <dev/console >dev/console 2>&1

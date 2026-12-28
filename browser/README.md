@@ -1,18 +1,22 @@
 # The N810 in a web page
 
-`web/` is a page that starts an emulated Nokia N810 and one
-[maemo-react](https://github.com/mitoyarzun/maemo-react) app. It is a real
-emulator: QEMU, compiled to WebAssembly, runs the 2.6.21 kernel, the X server,
-GTK and the app from their ARM files. Nothing runs on a server.
+`web/` is a page that starts an emulated Nokia N810 with the desktop of Maemo
+4.1: the menu, the Application manager, the Control panel, a terminal, and
+[Tocata](https://github.com/mitoyarzun/tocata), which is open at the start. It
+is a real emulator: QEMU, compiled to WebAssembly, runs the 2.6.21 kernel and
+Maemo's own ARM programs. Nothing runs on a server.
 
 The page does not wait for Linux to start. It loads the state of a tablet that
-has the app ready: its memory, its CPU, and all that its chips received.
+has the desktop ready: its memory, its CPU, and all that its chips received.
+The system is on an emulated memory card.
 
 ## Build and run
 
 ```sh
 EMSDK=/path/to/emsdk browser/build-qemu.sh        # Emscripten 3.1.50
-sudo browser/build-system.py --firmware ROOTFS --kernel ZIMAGE PACKAGE.deb...
+browser/build-terminal.sh                         # X Terminal, from its source
+sudo browser/build-system.py --firmware ROOTFS --modules MODULES --kernel ZIMAGE \
+  PACKAGE.deb... browser/build/osso-xterm.deb
 browser/save-state.py                             # starts it once, and saves it
 node browser/serve.mjs                            # http://127.0.0.1:8090/
 node browser/smoke.mjs                            # the test, with Playwright
@@ -20,46 +24,54 @@ node browser/smoke.mjs                            # the test, with Playwright
 
 - `ROOTFS`: the unpacked firmware, from `tools/mk-diablo-emulator.sh`. Only the
   X server and BusyBox come from it, and both are free software.
+- `MODULES`: the folder `lib/modules/2.6.21-omap1` of the firmware's initfs, for
+  `ext2.ko` and `mbcache.ko`, which are free too. `jefferson` unpacks
+  `unpacked/initfs_*` of the same script.
 - `ZIMAGE`: `boot/zImage` in the package `n810-modern-kernel`.
-- `PACKAGE.deb`: `n810-modern-tls`, `maemo-react-runtime`, and the app.
+- `PACKAGE.deb`: `n810-modern-tls`, `maemo-react-runtime` and `tocata`.
 - `build-system.py` uses `chroot`, so it needs root, and also
-  `qemu-user-static` and `gcc-arm-linux-gnueabi`.
+  `qemu-user-static`, `gcc-arm-linux-gnueabi`, `librsvg2-bin` and `e2fsprogs`.
+
+Build the card and the saved state together: the state has references to blocks
+of the card.
 
 Any static web host can serve `web/`. QEMU needs shared memory, which needs two
 HTTP headers. If the host does not send them, `isolation.js` adds them.
 `wrangler.jsonc` puts it on Cloudflare, at https://n810.72.cl.
 
-`?boot` starts Linux in the page instead, which takes about half a minute.
-`?append=app=<name>` does the same with another app of the image, and
-`?append=app=tocata+args=--demo,--other` gives it arguments.
-
 ## Measured
 
-On 2026-12-27, in headless Chromium on a cloud machine with 4 virtual CPUs, and
+On 2026-12-28, in headless Chromium on a cloud machine with 4 virtual CPUs, and
 with the files on the same machine, so without the time of the download:
 
 | | |
 |---|---|
-| Download | 16.5 MB |
-| App complete, from the saved state | 0.9 s after the page opened |
-| App complete, with `?boot` | 33 s |
-| Memory of the browser tab | 620 MB |
-| Tap on a tab, until it is orange | 0.1 to 0.3 s |
-| Next track, until its title shows | 2.1 to 2.2 s |
+| Download | 28.3 MB |
+| Tocata on the desktop, after the page opened | 3.2 s |
+| Memory of the browser tab | 695 MB |
+| Next track, until its title shows | 2.2 s |
+| Tap on the Search tab, until it is orange | 2.1 s |
+| Minimize Tocata, and back | 0.7 s and 1.8 s |
+| Open Tocata from the menu | 13.7 s |
+| Open X Terminal from the menu | 17.4 s |
 
-In 5 of about 400 tries, text typed after a tap on the search field did not
-show. The cause is not known.
+The page opened 28 times of 28.
 
 Not tested: Firefox, Safari, a real phone, and other computers. These times say
 nothing about the speed of a real N810.
 
 ## Different from a tablet
 
-- There is no sound, no network and no saved data.
-- The text is in DejaVu Sans, because Nokia's font is not free.
-- The app starts in full screen. Without it, a plain strip is in the place of
-  the task navigator, so that the app has the 720 pixels that it has on a tablet.
-- `system/init` starts only the X server, the window manager and the app.
+- Only the free parts of Maemo are here. The browser, the media player, the file
+  manager, the on-screen keyboard, the clock and the icons at the top right are
+  closed, so they are missing.
+- The icons are own drawings (`icons/`), because Nokia's are closed. The text is
+  in DejaVu Sans, because Nokia's font is not free.
+- There is no sound, no network and no saved data. The Application manager opens,
+  but it has nothing to install.
+- `keys.c` gives the keys to the X server. On a tablet, a closed program does it.
+- `system/sbin/n810-init` starts Maemo's own scripts, without the services that
+  are closed or need hardware that QEMU does not have.
 
 ## What the patch for QEMU does
 
@@ -77,8 +89,15 @@ of QEMU 8.2. (QEMU removed the N810 in version 9.2.)
 - `lm832x`: the keyboard no longer loses the first key.
 - `system/saved-state.c`: the saved state. The N810's chips have no support for
   saving in QEMU, so the file has the list of what reached them, and loading
-  sends the same list to new chips. With `SAVED_STATE_CHECK=1` it also compares
+  sends the same list to new chips. A page of memory that is also on the card
+  is saved as a reference. With `SAVED_STATE_CHECK=1` it also compares
   each value that the chips gave.
+- `omap_dma`, `soc_dma`: reading a memory card works. Before, Linux's second write
+  of the enable bit started a finished transfer again, and an interrupt was lost
+  when it came between two acknowledgements.
+- `file-posix`, `qemu-coroutine`: files are read without a worker thread, and each
+  thread keeps its own coroutines. Before, one thread could resume a coroutine
+  of another, which Asyncify cannot do, and the page stayed black.
 - `nseries`: no flash chip without a file for it. This saves 264 MB of memory
   and the kernel's search for bad blocks.
 - `ui/browser.c`: a display that shares its pixels with the page.

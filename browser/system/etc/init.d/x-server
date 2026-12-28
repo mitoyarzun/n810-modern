@@ -1,0 +1,4 @@
+#!/bin/sh
+# The options of Diablo's own script.
+[ "$1" = start ] && dsmetool -r "/usr/bin/Xomap -mouse tslib -nozap -dpi 96 -wr -nolisten tcp"
+exit 0

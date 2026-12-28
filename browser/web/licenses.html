@@ -11,18 +11,21 @@
   </header>
   <ul class="licenses">
     <li><b>QEMU</b> (<code>qemu-system-arm.wasm.gz</code>): GPL-2.0. The source is <a href="https://github.com/ktock/qemu-wasm/tree/0ef7b4e2814b231705d8371dd7997f5b72e70baf">qemu-wasm</a> with <a href="https://github.com/mitoyarzun/n810-modern/blob/main/browser/qemu-n810.patch">our changes</a>. The <a href="https://github.com/mitoyarzun/n810-modern/blob/main/browser/build-qemu.sh">build script</a> names the exact versions of zlib, libffi, GLib, PCRE2 and Pixman, which are part of the file.</li>
-    <li><b>Linux 2.6.21</b> for the N810 (<code>zImage.gz</code>): GPL-2.0. The <a href="https://github.com/mitoyarzun/n810-modern/blob/main/tools/mk-kernel-2621-backport.sh">build script</a> takes Nokia's published source and applies the changes of n810-modern.</li>
-    <li><b>Maemo 4.1.2</b> (<code>system.cpio.gz</code>): the <a href="https://github.com/mitoyarzun/n810-modern/blob/main/browser/system.manifest">list of packages</a> has the versions. The sources are in <a href="https://maemo.wunderwungiel.pl/repository.maemo.org/pool/">the package archive</a>, beside each package.
+    <li><b>Linux 2.6.21</b> for the N810, in the saved tablet: GPL-2.0. The <a href="https://github.com/mitoyarzun/n810-modern/blob/main/tools/mk-kernel-2621-backport.sh">build script</a> takes Nokia's published source and applies the changes of n810-modern. The ext2 and mbcache modules are Nokia's builds of <a href="https://maemo.wunderwungiel.pl/repository.maemo.org/pool/maemo4.1.2/free/k/kernel-source-diablo/">the same source</a>.</li>
+    <li><b>Maemo 4.1.2</b> (<code>card.img.gz</code>): the <a href="https://github.com/mitoyarzun/n810-modern/blob/main/browser/system.manifest">list of packages</a> has the versions. The sources are in <a href="https://maemo.wunderwungiel.pl/repository.maemo.org/pool/">the package archive</a>, beside each package. All the <a href="notices.txt">copyright notices</a> are in one file.
       <ul>
-        <li>GPL: Matchbox window manager, BusyBox</li>
-        <li>LGPL: glibc, GLib, GTK+, Pango, ATK, Hildon, Sapwood, tslib, EsounD, libosso, libhal, GConf</li>
+        <li>GPL: Matchbox window manager, BusyBox, X Terminal (<a href="https://maemo.wunderwungiel.pl/repository.maemo.org/pool/maemo4.1.2/free/o/osso-xterm/">source</a>, compiled with <a href="https://github.com/mitoyarzun/n810-modern/blob/main/browser/build-terminal.sh">our script</a>), HAL, APT, dpkg</li>
+        <li>GPL or LGPL, as each package says: the Hildon desktop, Application manager, Control panel, maemo-launcher, VTE, GnomeVFS</li>
+        <li>LGPL: glibc, GLib, GTK+, Pango, ATK, Hildon, Sapwood, tslib, EsounD, libosso, GConf</li>
         <li>MIT, X11, BSD and similar: the X server, the X libraries, xkbcomp and the keyboard layouts, Cairo, Fontconfig, FreeType, Expat, libxml2, libpng, zlib</li>
         <li>D-Bus: GPL-2.0 or AFL-2.1</li>
-        <li>The Plankton theme: <a href="https://creativecommons.org/licenses/by-sa/2.5/">CC BY-SA 2.5</a>, by Nokia, not changed</li>
+        <li>The Plankton theme and its wallpaper: <a href="https://creativecommons.org/licenses/by-sa/2.5/">CC BY-SA 2.5</a>, copyright 2005–2007 Nokia Corporation, not changed</li>
+        <li>The English texts of the menus (the <code>l10n-public</code> packages): BSD</li>
         <li>DejaVu fonts: the Bitstream Vera license</li>
       </ul>
     </li>
-    <li><b>The saved tablet</b> (<code>tocata.state.gz</code>): the memory of the tablet after its start, with the same kernel, packages and programs as the two files above.</li>
+    <li><b>The icons</b> of the desktop: own drawings, <a href="https://github.com/mitoyarzun/n810-modern/tree/main/browser/icons">in n810-modern</a>, because Nokia's are closed.</li>
+    <li><b>The saved tablet</b> (<code>tablet.state.gz</code>): the memory of the tablet after its start, with the kernel, packages and programs of this list.</li>
     <li><b>curl and OpenSSL</b>: the curl license and Apache-2.0. The <a href="https://github.com/mitoyarzun/n810-modern/tree/main/tools">build scripts</a> are in n810-modern.</li>
     <li><b>Tocata</b>, the app: MIT, <a href="https://github.com/mitoyarzun/tocata">source code</a>. The Spotify logo in it belongs to Spotify AB and is not under that license.</li>
     <li><b>maemo-react</b>, which runs the app: <a href="https://github.com/mitoyarzun/maemo-react">source code and license</a>. It includes QuickJS and React (MIT).</li>

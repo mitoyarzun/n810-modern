@@ -1,0 +1,2 @@
+export DISPLAY_GEOM=800x480
+export DISPLAY_DPI=96
