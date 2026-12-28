@@ -146,7 +146,11 @@
     log.textContent += line + '\n';
     const event = /^@(\w+)/.exec(line);
     if (event) mark(event[1]);
-    if (event?.[1] === 'ready') cover.hidden = true;
+    if (event?.[1] === 'ready') {
+      cover.hidden = true;
+      // Keys work at once, unless the visitor is at another place of the page.
+      if (document.activeElement === document.body) canvas.focus({ preventScroll: true });
+    }
     if (line.includes('Kernel panic')) { cover.hidden = false; say('The kernel stopped. Reload the page to start again.'); }
   }
 

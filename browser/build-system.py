@@ -56,6 +56,7 @@ UNUSED = """
     opt/n810-modern/bin/openssl opt/n810-modern/bin/stunnel* opt/n810-modern/bin/wcurl opt/n810-modern/bin/c_rehash
 """.split()
 CHARACTER_SETS = ['ISO8859-1', 'ISO8859-15', 'UTF-16', 'UTF-32', 'UNICODE', 'CP1252', 'UTF-7']
+GAMES = ['maemo-react-zork1', 'maemo-react-2048']
 # Libraries that programs load by name.
 LOADED_BY_NAME = re.compile(r'lib(nss_|gcc_s|sapwood|Xcursor|nsl|resolv|pthread|c[.-])')
 
@@ -200,7 +201,8 @@ def set_up(root, firmware):
 
 
 def set_up_menu(root):
-    """Tocata is first in the menu, with invented music, and no submenu is empty."""
+    """Tocata is first in the menu, with invented music. The games are under
+    Extras, as on a tablet. No submenu is empty."""
     entry = root / 'usr/share/applications/hildon/tocata.desktop'
     entry.write_text(entry.read_text().replace('app.js', 'app.js --demo'))
     menu = root / 'etc/xdg/menus/applications.menu'
@@ -209,7 +211,13 @@ def set_up_menu(root):
     if first not in text:
         sys.exit(f'{menu}: not the menu that this script knows')
     text = text.replace(first, '<Filename>tocata.desktop</Filename>')
-    for name in ['internet', 'communication', 'extras']:
+    # <All/> would also show the settings that belong to the Control panel.
+    text, count = re.subn(r'<All/>\s*<Include>.*?</Include>',
+                          '<Include>' + ''.join(f'<Filename>{name}.desktop</Filename>' for name in GAMES) + '</Include>',
+                          text, flags=re.S)
+    if count != 1:
+        sys.exit(f'{menu}: not the menu that this script knows')
+    for name in ['internet', 'communication']:
         text = re.sub(rf'\s*// \w+ submenu ?\n\s*<Menu>\s*<Name>tana_fi_{name}</Name>.*?</Menu>', '', text, flags=re.S)
     menu.write_text(text)
 

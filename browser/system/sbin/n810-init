@@ -32,8 +32,8 @@ echo "@init"
 for service in dbus hal x-server af-services maemo-launcher; do start $service; done
 start af-startup & # it does not return
 sleep 8
-n810-keys &
 DISPLAY=:0 xkbcomp -w 0 /etc/n810.xkm :0 >/dev/null 2>&1
+n810-keys &
 start hildon-desktop
 sleep 14
 

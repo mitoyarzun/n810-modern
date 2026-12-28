@@ -65,16 +65,77 @@ async function start(name, query) {
   return { page, canvas, is, until, changes, save, tap, rest, tocata, desktop, openFromMenu, minimize, close, runningApp, tab, ORANGE, DARK, WHITE };
 }
 
-async function testDesktop(query) {
-  const { page, until, save, rest, tocata, desktop, openFromMenu } = await start('desktop', query);
+// What each program has on the screen: [submenu, item, test, name].
+const programs = {
+  tocata: [58, 58, ({ tocata }) => tocata(), 'Tocata'],
+  zork1: [275, 58, ({ is }) => is(700, 372, [30, 43, 30]), 'Zork I'],
+  2048: [275, 130, ({ is }) => is(590, 277, [143, 122, 102]), '2048'],
+};
+
+async function testDesktop(query, program) {
+  const tablet = await start('desktop', query);
+  const { page, until, save, rest, desktop, openFromMenu } = tablet;
   await until('the wallpaper', desktop);
   console.log(`desktop, seconds after the page opened: ${await page.evaluate(() => (performance.now() / 1000).toFixed(1))}`);
   await rest(1);
   await save('start.png');
-  await openFromMenu(58, 58);
-  await until('Tocata, opened from the menu', tocata, 60);
+  const [submenu, item, test, title] = programs[program];
+  await openFromMenu(submenu, item);
+  await until(`${title}, opened from the menu`, () => test(tablet), 60);
   await rest(2);
-  await save('tocata.png');
+  await save(`${program}.png`);
+}
+
+async function testZork() {
+  const tablet = await start('zork1', '?app=zork1');
+  const { page, until, changes, save, tap, rest } = tablet;
+  await until('on the screen, after the state', () => programs.zork1[2](tablet));
+  await rest(1);
+  await save('start.png');
+  // Without a click first: the page gives the keys to the tablet.
+  for (const command of ['open mailbox', 'read leaflet']) {
+    const moves = await changes(755, 65, 35, 30);
+    await page.keyboard.type(command, { delay: 100 });
+    await page.keyboard.press('Enter');
+    await until(`"${command}": the count of moves changes`, moves);
+    await rest(1);
+  }
+  await save('leaflet.png');
+  const entry = [100, 360, 600, 30];
+  const letters = await changes(...entry);
+  await page.keyboard.down('x');
+  await rest(2);
+  await page.keyboard.up('x');
+  await until('A key that stays down', letters);
+  await save('repeat.png');
+  const cleared = await changes(...entry);
+  await page.keyboard.press('Enter');
+  await until('Enter: the line is empty', cleared);
+  await rest(2);
+  const place = await changes(100, 65, 200, 30);
+  await tap(140, 425);
+  await until('The button N: another place', place);
+  await rest(1);
+  await save('north.png');
+}
+
+async function test2048() {
+  const tablet = await start('2048', '?app=2048');
+  const { page, until, changes, save, tap, rest } = tablet;
+  await until('on the screen, after the state', () => programs[2048][2](tablet));
+  await rest(1);
+  await save('start.png');
+  const board = [100, 65, 460, 385];
+  let changed = await changes(...board);
+  for (const key of ['Left', 'Down', 'Right', 'Up']) await page.keyboard.press(`Arrow${key}`, { delay: 60 });
+  await until('Arrow keys: the board changes', changed);
+  await rest(4);
+  await save('moves.png');
+  changed = await changes(...board);
+  for (const [x, y] of [[600, 415], [671, 415], [745, 415], [671, 345]]) { await tap(x, y); await rest(1); }
+  await until('Arrow buttons: the board changes', changed);
+  await rest(4);
+  await save('touch.png');
 }
 
 async function testTocata() {
@@ -144,12 +205,16 @@ async function testTocata() {
 
 try {
   // An unknown name must open the desktop too.
-  await Promise.all([testTocata(), testDesktop('').then(() => testDesktop('?app=unknown'))]);
+  await Promise.all([
+    testTocata(),
+    testDesktop('', 'tocata').then(() => testDesktop('?app=unknown', 'zork1')).then(() => testDesktop('', '2048')),
+    testZork().then(test2048),
+  ]);
 } catch (error) {
   failed = true;
   console.error(error.message);
-  for (const page of browser.contexts().flatMap((context) => context.pages())) {
-    await page.screenshot({ path: path.join(out, 'failed.png') });
+  for (const [i, page] of browser.contexts().flatMap((context) => context.pages()).entries()) {
+    await page.screenshot({ path: path.join(out, `failed-${i + 1}.png`) });
     console.error(await page.locator('#log').textContent());
   }
 } finally {

@@ -1,8 +1,9 @@
 # The N810 in a web page
 
 `web/` is a page that starts an emulated Nokia N810 with the desktop of Maemo
-4.1: the menu, the Application manager, the Control panel, a terminal and
-[Tocata](https://github.com/mitoyarzun/tocata). It is a real emulator: QEMU, compiled to WebAssembly, runs the 2.6.21 kernel and
+4.1: the menu, the Application manager, the Control panel, a terminal,
+[Tocata](https://github.com/mitoyarzun/tocata), and the games Zork I and 2048
+from [maemo-react](https://github.com/mitoyarzun/maemo-react/tree/main/examples). It is a real emulator: QEMU, compiled to WebAssembly, runs the 2.6.21 kernel and
 Maemo's own ARM programs. Nothing runs on a server.
 
 The page does not wait for Linux to start. It loads the state of a tablet that
@@ -18,6 +19,8 @@ sudo browser/build-system.py --firmware ROOTFS --modules MODULES --kernel ZIMAGE
   PACKAGE.deb... browser/build/osso-xterm.deb
 browser/save-state.py                             # starts it once, and saves it
 browser/save-state.py --app tocata                # the same with Tocata open
+browser/save-state.py --app maemo-react-zork1 --name zork1
+browser/save-state.py --app maemo-react-2048 --name 2048
 node browser/serve.mjs                            # http://127.0.0.1:8090/
 node browser/smoke.mjs                            # the test, with Playwright
 ```
@@ -28,16 +31,19 @@ node browser/smoke.mjs                            # the test, with Playwright
   `ext2.ko` and `mbcache.ko`, which are free too. `jefferson` unpacks
   `unpacked/initfs_*` of the same script.
 - `ZIMAGE`: `boot/zImage` in the package `n810-modern-kernel`.
-- `PACKAGE.deb`: `n810-modern-tls`, `maemo-react-runtime` and `tocata`.
+- `PACKAGE.deb`: `n810-modern-tls`, `maemo-react-runtime`, `tocata`,
+  `maemo-react-zork1` and `maemo-react-2048`.
 - `build-system.py` uses `chroot`, so it needs root, and also
   `qemu-user-static`, `gcc-arm-linux-gnueabi`, `librsvg2-bin` and `e2fsprogs`.
 
 ## Show a program
 
 The page opens the desktop. `?app=<name>` opens it with a program already
-running: https://n810.72.cl/?app=tocata. To add one, give its package to
-`build-system.py`, and run `save-state.py --app <name>`, where the name is that of
-its file in `/usr/share/applications/hildon`, without `.desktop`.
+running: `?app=tocata`, `?app=zork1` or `?app=2048`. To add one, give its package to
+`build-system.py`, add it to the menu there, and run `save-state.py --app
+<program>`, where the program is the name of its file in
+`/usr/share/applications/hildon`, without `.desktop`. `--name` gives it a shorter
+name in the address.
 
 Save all the states again after each build of the card, because they have
 references to its blocks.
@@ -53,7 +59,7 @@ with the files on the same machine, so without the time of the download:
 
 | | |
 |---|---|
-| Download | 27.3 MB, or 28.3 MB with Tocata open |
+| Download | 27.8 MB, or 28.6 to 29.0 MB with a program open |
 | The desktop, after the page opened | 2.8 s |
 | Tocata on the desktop, with `?app=tocata`, after the page opened | 3.2 s |
 | Memory of the browser tab | 695 MB |
@@ -62,6 +68,7 @@ with the files on the same machine, so without the time of the download:
 | Minimize Tocata, and back | 0.7 s and 1.8 s |
 | Open Tocata from the menu | 13.7 s |
 | Open X Terminal from the menu | 17.4 s |
+| Open Zork I or 2048 from the menu, with three tablets at once | 19.7 s and 16.1 s |
 
 The page opened every time in 44 tries.
 
@@ -77,7 +84,8 @@ nothing about the speed of a real N810.
   in DejaVu Sans, because Nokia's font is not free.
 - There is no sound, no network and no saved data. The Application manager opens,
   but it has nothing to install.
-- `keys.c` gives the keys to the X server. On a tablet, a closed program does it.
+- `keys.c` gives the keys to the X server, and repeats them. On a tablet, a closed
+  program does the first.
 - `system/sbin/n810-init` starts Maemo's own scripts, without the services that
   are closed or need hardware that QEMU does not have.
 
