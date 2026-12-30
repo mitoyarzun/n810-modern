@@ -174,13 +174,15 @@ item in this document where the device needs no bridge at all.
 
 ### Tailscale
 
-**On the stock kernel: no. On the backport kernel: tailscaled starts, in the
-emulator.** Nobody has run it on a tablet, and nobody has joined a tailnet with
-it. The emulator has no network, so it cannot show that.
+**On the stock kernel: no. On the backport kernel: yes.** On 2026-12-30 an N810
+joined a tailnet with it, in userspace mode, and reached a Mac on a direct path.
+That kernel ran from RAM and was not flashed. Transfer speed, traffic through
+the proxy, sleep, WiFi reconnects, battery life and long use are not tested.
 
 Go 1.22 is the last Go that runs on this kernel, and Tailscale 1.72.1 is the
 last release that builds with it (1.74 needs Go 1.23).
-`tools/build-tailscale.sh` builds it and `tools/tailscale-smoke.sh` starts it:
+`tools/build-tailscale.sh` builds it and `tools/tailscale-smoke.sh` starts it in
+the emulator:
 
 | | Backport kernel | With `POLICY_ROUTING=1` too |
 | --- | --- | --- |
@@ -189,11 +191,16 @@ last release that builds with it (1.74 needs Go 1.23).
 
 | Size and memory | |
 | --- | --- |
-| `tailscaled`, with the `tailscale` command inside it | 21.5 MB, about 10.7 MB in JFFS2 |
+| `tailscaled`, with the `tailscale` command inside it | 21.5 MB, 13.3 MB of flash on the tablet |
 | Resident memory, logged out and idle | 14 MB of 128 MB |
+| Resident memory on the tablet, 10 minutes after login, idle, 18 peers | 21 MB |
+| CPU on the tablet, idle | about 1.2% |
 
-The memory grows after login, with the number of peers and with traffic. That
-is not measured.
+The memory still grew slowly after 10 minutes, so a leak is not excluded. The
+memory with traffic is not measured.
+
+**Do not run `tailscale update` on the tablet.** It offers a newer version, and
+that needs a newer Go than this kernel can run.
 
 **Use userspace networking.** Programs on the tablet reach the tailnet through
 the SOCKS5 or HTTP proxy of `tailscaled` on 127.0.0.1. By design, tailnet
