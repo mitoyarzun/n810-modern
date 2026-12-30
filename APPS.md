@@ -226,9 +226,10 @@ start.
 - On a kernel without `epoll_pwait` it says so, and starts nothing.
 - The icon is not the logo of Tailscale, which is a trademark.
 
-On 2026-12-30 version 1.1 ran on an N810: the icon appeared without a restart,
-and Stop and Start worked with the saved login. Version 1.2, with the amber icon,
-is tested in the emulator only. The icon runs inside the desktop process, so a
+On 2026-12-30 it ran on an N810: the icon appeared without a restart, and Start
+and Stop worked with the saved login. The battery cost is not measured. It needs
+`tailscaled` in that folder and the kernel of this repository, and no package
+installs `tailscaled`. The icon runs inside the desktop process, so a
 fault in it can restart the desktop. Diablo then starts without the plugins that
 are not from Nokia.
 
