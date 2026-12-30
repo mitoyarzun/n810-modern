@@ -12,7 +12,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$HERE/tailscale-status"
 DIST="${DIST:-$PWD/dist}"
-VERSION="${VERSION:-1.1}"
+VERSION="${VERSION:-1.2}"
 MAINTAINER="${MAINTAINER:-Jaime Oyarzun Knittel <mito.oyarzun@gmail.com>}"
 
 command -v rsvg-convert >/dev/null || { echo "rsvg-convert not found -- apt install librsvg2-bin"; exit 1; }
@@ -35,8 +35,9 @@ $CC -std=gnu99 -Os -Wall -Wextra -Werror -shared -fPIC -s -Wl,-z,noexecstack -o 
   -isystem "$I/pango-1.0" -isystem "$I/atk-1.0" -isystem "$I/cairo" -isystem "$I/libhildondesktop" \
   "$SRC/tailscale-status.c"
 
-rsvg-convert -w 40 -h 40 "$SRC/connected.svg" -o "$P/connected.png"
-rsvg-convert -w 40 -h 40 "$SRC/disconnected.svg" -o "$P/disconnected.png"
+for i in connected busy disconnected; do
+  rsvg-convert -w 40 -h 40 "$SRC/$i.svg" -o "$P/$i.png"
+done
 rsvg-convert -w 26 -h 26 "$SRC/connected.svg" \
   -o "$R/usr/share/icons/hicolor/26x26/hildon/n810-modern-tailscale.png"
 cp "$SRC/tailscale-status.desktop" "$R/usr/share/applications/hildon-status-bar/"

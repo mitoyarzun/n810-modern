@@ -1,7 +1,7 @@
 /*
  * tailscale-status -- a Tailscale indicator for the status bar of Diablo.
  *
- * Two icons: connected, and not connected. A tap opens a menu that says why, or
+ * Three icons: connected, busy (it starts or stops), and not connected. A tap opens a menu that says why, or
  * gives the Tailscale address, and that starts or stops tailscaled.
  *
  * This runs INSIDE hildon-desktop, so it must never wait: a call that blocks
@@ -18,6 +18,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/un.h>
@@ -41,8 +42,8 @@ GtkWidget *hildon_banner_show_information (GtkWidget *widget,
 #endif
 
 #define POLL_MS (10 * 1000)   /* from one answer to the next question */
-#define SOON_MS (3 * 1000)    /* after Start or Stop */
-#define START_TRIES 10        /* how many times SOON_MS a start can take */
+#define SOON_MS (2 * 1000)    /* the same, after Start or Stop */
+#define START_TRIES 45        /* so a start has 90 seconds */
 #define TIMEOUT_MS (8 * 1000) /* tailscaled is slow when the tablet is busy */
 #define MAX_ANSWER (64 * 1024)
 
@@ -51,14 +52,16 @@ GtkWidget *hildon_banner_show_information (GtkWidget *widget,
 #define REQUEST "GET /localapi/v0/status?peers=0 HTTP/1.0\r\n" \
                 "Host: local-tailscaled.sock\r\n\r\n"
 
+typedef enum { OFF, BUSY, ON } State;
+
 typedef struct {
   StatusbarItem parent;
   GtkWidget *image;
-  GdkPixbuf *on, *off;
+  GdkPixbuf *icon[3]; /* one for each State */
   gchar *text;      /* what a tap shows */
   GtkWidget *menu;
   pid_t pid;        /* of the tailscaled that has the socket, or 0 */
-  int starting;     /* questions left before a start has failed */
+  int starting;     /* questions left before a start has taken too long */
   GString *answer;
   int fd;           /* -1 when no question is open */
   guint watch, timer;
@@ -74,8 +77,12 @@ static gboolean ask (gpointer data);
 
 /* The state goes to the screen, and the next question gets its time. */
 static void
-show (TsStatus *s, gboolean connected, const gchar *text)
+show (TsStatus *s, State state, const gchar *text)
 {
+  if (state == ON)
+    s->starting = 0;
+  else if (s->starting > 0)
+    s->starting--;
   if (s->watch) g_source_remove (s->watch);
   if (s->timer) g_source_remove (s->timer);
   if (s->fd >= 0) close (s->fd);
@@ -86,7 +93,7 @@ show (TsStatus *s, gboolean connected, const gchar *text)
     {
       g_free (s->text);
       s->text = g_strdup (text);
-      gtk_image_set_from_pixbuf (GTK_IMAGE (s->image), connected ? s->on : s->off);
+      gtk_image_set_from_pixbuf (GTK_IMAGE (s->image), s->icon[state]);
     }
   s->timer = g_timeout_add (s->starting ? SOON_MS : POLL_MS, ask, s);
 }
@@ -115,23 +122,25 @@ read_answer (TsStatus *s)
             address = g_strndup (ip + 1, end - ip - 1);
           text = address ? g_strdup_printf ("Tailscale: connected\n%s", address)
                          : g_strdup ("Tailscale: connected");
-          show (s, TRUE, text);
+          show (s, ON, text);
           g_free (text);
           g_free (address);
         }
       else
-        show (s, FALSE, "Tailscale: not connected\nNo connection to the network");
+        show (s, s->starting ? BUSY : OFF,
+              s->starting ? "Tailscale: connecting"
+                          : "Tailscale: not connected\nNo connection to the network");
     }
   else if (strstr (a, "\"BackendState\": \"NeedsLogin\""))
-    show (s, FALSE, "Tailscale: not connected\nIt needs a login");
+    show (s, OFF, "Tailscale: not connected\nIt needs a login");
   else if (strstr (a, "\"BackendState\": \"NeedsMachineAuth\""))
-    show (s, FALSE, "Tailscale: not connected\nAn administrator must approve this device");
+    show (s, OFF, "Tailscale: not connected\nAn administrator must approve this device");
   else if (strstr (a, "\"BackendState\": \"Stopped\""))
-    show (s, FALSE, "Tailscale: not connected\nIt is turned off");
+    show (s, OFF, "Tailscale: not connected\nIt is turned off");
   else if (strstr (a, "\"BackendState\": "))
-    show (s, FALSE, "Tailscale: not connected\nIt is starting");
+    show (s, BUSY, "Tailscale: connecting");
   else
-    show (s, FALSE, "Tailscale: not connected\nIts answer is not clear");
+    show (s, OFF, "Tailscale: not connected\nIts answer is not clear");
 }
 
 static gboolean
@@ -161,7 +170,9 @@ too_late (gpointer data)
   TsStatus *s = data;
 
   s->timer = 0;
-  show (s, FALSE, "Tailscale: not connected\nIt does not answer");
+  show (s, s->starting ? BUSY : OFF,
+        s->starting ? "Tailscale: starting"
+                    : "Tailscale: not connected\nIt does not answer");
   return FALSE;
 }
 
@@ -189,13 +200,11 @@ ask (gpointer data)
       || send (s->fd, REQUEST, sizeof REQUEST - 1, MSG_NOSIGNAL)
            != (ssize_t) sizeof REQUEST - 1)
     {
-      if (s->starting)
-        s->starting--;
-      show (s, FALSE, s->starting ? "Tailscale: not connected\nIt is starting"
-                                  : "Tailscale: not connected\nIt is not running");
+      show (s, s->starting ? BUSY : OFF,
+            s->starting ? "Tailscale: starting"
+                        : "Tailscale: not connected\nIt is not running");
       return FALSE;
     }
-  s->starting = 0;
   /* The kernel knows which process listens, so Stop needs no file with a pid. */
   if (getsockopt (s->fd, SOL_SOCKET, SO_PEERCRED, &owner, &size) == 0)
     s->pid = owner.pid;
@@ -207,19 +216,21 @@ ask (gpointer data)
   return FALSE;
 }
 
-/* tailscaled must not end with the desktop. */
+/* In the new process. tailscaled must not end with the desktop, and must not
+ * have its high priority. */
 static void
 new_session (gpointer data)
 {
   (void) data;
   setsid ();
+  setpriority (PRIO_PROCESS, 0, 0);
 }
 
 /* Ask again in a moment, and not after the usual time. */
 static void
 ask_soon (TsStatus *s, const gchar *text)
 {
-  show (s, FALSE, text);
+  show (s, BUSY, text);
   g_source_remove (s->timer);
   s->timer = g_timeout_add (SOON_MS, ask, s);
 }
@@ -257,7 +268,7 @@ start (GtkMenuItem *item, gpointer data)
       return;
     }
   s->starting = START_TRIES;
-  ask_soon (s, "Tailscale: not connected\nIt is starting");
+  ask_soon (s, "Tailscale: starting");
 }
 
 static void
@@ -270,7 +281,10 @@ stop (GtkMenuItem *item, gpointer data)
     hildon_banner_show_information (GTK_WIDGET (s), NULL,
                                     "Tailscale did not stop");
   else
-    ask_soon (s, "Tailscale: not connected\nIt is stopping");
+    {
+      s->starting = 0;
+      ask_soon (s, "Tailscale: stopping");
+    }
 }
 
 /* Below the icon, so that the icon stays visible. */
@@ -306,7 +320,7 @@ clicked (GtkButton *button, gpointer data)
   gtk_menu_shell_append (GTK_MENU_SHELL (s->menu), gtk_separator_menu_item_new ());
 
   item = gtk_menu_item_new_with_label (s->pid ? "Stop Tailscale" : "Start Tailscale");
-  gtk_widget_set_sensitive (item, !s->starting);
+  gtk_widget_set_sensitive (item, s->pid || !s->starting);
   g_signal_connect (item, "activate", G_CALLBACK (s->pid ? stop : start), s);
   gtk_menu_shell_append (GTK_MENU_SHELL (s->menu), item);
 
@@ -324,8 +338,9 @@ ts_status_init (GTypeInstance *instance, gpointer class)
   (void) class;
   s->fd = -1;
   s->answer = g_string_new (NULL);
-  s->on = gdk_pixbuf_new_from_file (ICON_DIR "/connected.png", NULL);
-  s->off = gdk_pixbuf_new_from_file (ICON_DIR "/disconnected.png", NULL);
+  s->icon[ON] = gdk_pixbuf_new_from_file (ICON_DIR "/connected.png", NULL);
+  s->icon[BUSY] = gdk_pixbuf_new_from_file (ICON_DIR "/busy.png", NULL);
+  s->icon[OFF] = gdk_pixbuf_new_from_file (ICON_DIR "/disconnected.png", NULL);
   s->image = gtk_image_new ();
   gtk_container_add (GTK_CONTAINER (button), s->image);
   gtk_container_add (GTK_CONTAINER (s), button);
@@ -338,13 +353,14 @@ static void
 ts_status_finalize (GObject *object)
 {
   TsStatus *s = (TsStatus *) object;
+  int i;
 
   if (s->watch) g_source_remove (s->watch);
   if (s->timer) g_source_remove (s->timer);
   if (s->fd >= 0) close (s->fd);
   if (s->menu) gtk_widget_destroy (s->menu);
-  if (s->on) g_object_unref (s->on);
-  if (s->off) g_object_unref (s->off);
+  for (i = 0; i < 3; i++)
+    if (s->icon[i]) g_object_unref (s->icon[i]);
   g_string_free (s->answer, TRUE);
   g_free (s->text);
   parent_class->finalize (object);
