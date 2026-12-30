@@ -1,0 +1,8 @@
+# Headers for the status bar plugin, from Maemo 4.1.2. The tablet has the
+# libraries. Fields: package<TAB>version<TAB>md5<TAB>pool-path
+libhildondesktop-dev	2.0.18-1fix1	39263d393d742c7b59528aaa1cf45966	pool/maemo4.1.2/free/h/hildon-desktop/libhildondesktop-dev_2.0.18-1fix1_all.deb
+libglib2.0-dev	2.12.12-1osso13	c12fa483d03edb7d84c8b72b50ae4fce	pool/maemo4.1.2/free/g/glib2.0/libglib2.0-dev_2.12.12-1osso13_armel.deb
+libgtk2.0-dev	2.10.12-0osso36	74d2296a96285b01a9eca9605f321246	pool/maemo4.1.2/free/g/gtk%2B2.0/libgtk2.0-dev_2.10.12-0osso36_armel.deb
+libpango1.0-dev	1.16.4-1osso5	f38d486c8b055b0110479ebb6a511810	pool/maemo4.1.2/free/p/pango1.0/libpango1.0-dev_1.16.4-1osso5_armel.deb
+libatk1.0-dev	1.18.0-1osso5	64709147180cacb8fbe77d49f3309ced	pool/maemo4.1.2/free/a/atk1.0/libatk1.0-dev_1.18.0-1osso5_armel.deb
+libcairo2-dev	1.4.10-0osso3	1bf36ece52622a41b7ed75d6a6e05d9b	pool/maemo4.1.2/free/libc/libcairo/libcairo2-dev_1.4.10-0osso3_armel.deb
