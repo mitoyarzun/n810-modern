@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Tailscale
+Comment=Tailscale connection status
+Icon=n810-modern-tailscale
+Category=permanent
+Type=default
+X-Path=libtailscale-status.so

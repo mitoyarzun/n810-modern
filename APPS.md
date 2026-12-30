@@ -211,6 +211,28 @@ that has had no test on a tablet. It must also run with
 route it binds to `lo`, and 2.6.21 refuses an interface name of less than four
 bytes.
 
+**The status bar indicator.** `tools/build-tailscale-status.sh` makes a package
+of 10 KB that puts an icon in the status bar: a green link when the tablet is
+connected to its tailnet, an amber dotted link while it starts or stops, and a
+broken link with a red cross when it is not connected. A tap opens a menu with
+the address, or the reason, and with **Start Tailscale** or **Stop Tailscale**. It
+asks `tailscaled` over its socket every 10 seconds, and every 2 seconds during a
+start.
+
+- It starts `/home/user/tailscale/tailscaled` as the normal user, in userspace
+  mode, without a log. It does not start it at boot.
+- A stop ends the program, so it frees the memory too. The login stays in
+  `/home/user/tailscale/state`.
+- On a kernel without `epoll_pwait` it says so, and starts nothing.
+- The icon is not the logo of Tailscale, which is a trademark.
+
+On 2026-12-30 it ran on an N810: the icon appeared without a restart, and Start
+and Stop worked with the saved login. The battery cost is not measured. It needs
+`tailscaled` in that folder and the kernel of this repository, and no package
+installs `tailscaled`. The icon runs inside the desktop process, so a
+fault in it can restart the desktop. Diablo then starts without the plugins that
+are not from Nokia.
+
 **The security cost.** Tailscale 1.72.1 is from 2024 and Go 1.22 had its last
 release in February 2025. Neither gets fixes.
 [Tailscale's bulletins](https://tailscale.com/security-bulletins) list many
