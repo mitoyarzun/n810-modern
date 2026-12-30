@@ -212,15 +212,22 @@ route it binds to `lo`, and 2.6.21 refuses an interface name of less than four
 bytes.
 
 **The status bar indicator.** `tools/build-tailscale-status.sh` makes a package
-of 8 KB that puts an icon in the status bar: a green link when the tablet is
+of 9 KB that puts an icon in the status bar: a green link when the tablet is
 connected to its tailnet, and a broken link with a red cross when it is not. A
-tap shows the address, or the reason. It asks `tailscaled` over its socket every
-10 seconds, and it does not start or stop it. The icon is not the logo of
-Tailscale, which is a trademark. It is tested in the emulator only, with the
-desktop of the real firmware. The states with a login use a simulated
-`tailscaled`, because the emulator has no network. It runs inside the desktop
-process, so a fault in it can restart the desktop. Diablo then starts without
-the plugins that are not from Nokia.
+tap opens a menu with the address, or the reason, and with **Start Tailscale** or
+**Stop Tailscale**. It asks `tailscaled` over its socket every 10 seconds.
+
+- It starts `/home/user/tailscale/tailscaled` as the normal user, in userspace
+  mode, without a log. It does not start it at boot.
+- A stop ends the program, so it frees the memory too. The login stays in
+  `/home/user/tailscale/state`.
+- On a kernel without `epoll_pwait` it says so, and starts nothing.
+- The icon is not the logo of Tailscale, which is a trademark.
+
+It is tested in the emulator only, with the desktop of the real firmware. The
+states with a login use a simulated `tailscaled`, because the emulator has no
+network. The icon runs inside the desktop process, so a fault in it can restart
+the desktop. Diablo then starts without the plugins that are not from Nokia.
 
 **The security cost.** Tailscale 1.72.1 is from 2024 and Go 1.22 had its last
 release in February 2025. Neither gets fixes.

@@ -1,8 +1,8 @@
 /*
  * tailscale-status -- a Tailscale indicator for the status bar of Diablo.
  *
- * Two icons: connected, and not connected. A tap says why, or gives the
- * Tailscale address.
+ * Two icons: connected, and not connected. A tap opens a menu that says why, or
+ * gives the Tailscale address, and that starts or stops tailscaled.
  *
  * This runs INSIDE hildon-desktop, so it must never wait: a call that blocks
  * freezes the whole desktop, and a crash restarts it. The socket is therefore
@@ -11,12 +11,15 @@
  * It asks tailscaled itself, over its Unix socket. The `tailscale` command
  * gives the same answer, but starts a 21 MB program for each question.
  * tailscaled lets its own user read the status, and the desktop is the same
- * user ("user").
+ * user ("user"). For the same reason, Start and Stop need no root: tailscaled
+ * runs with userspace networking.
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -29,14 +32,17 @@ GtkWidget *hildon_banner_show_information (GtkWidget *widget,
                                            const gchar *icon_name,
                                            const gchar *text);
 
-#ifndef SOCKET_PATH
-#define SOCKET_PATH "/home/user/tailscale/sock"
+#ifndef TAILSCALE_DIR
+#define TAILSCALE_DIR "/home/user/tailscale"
 #endif
+#define SOCKET_PATH TAILSCALE_DIR "/sock"
 #ifndef ICON_DIR
 #define ICON_DIR "/opt/n810-modern/share/tailscale-status"
 #endif
 
 #define POLL_MS (10 * 1000)   /* from one answer to the next question */
+#define SOON_MS (3 * 1000)    /* after Start or Stop */
+#define START_TRIES 10        /* how many times SOON_MS a start can take */
 #define TIMEOUT_MS (8 * 1000) /* tailscaled is slow when the tablet is busy */
 #define MAX_ANSWER (64 * 1024)
 
@@ -50,6 +56,9 @@ typedef struct {
   GtkWidget *image;
   GdkPixbuf *on, *off;
   gchar *text;      /* what a tap shows */
+  GtkWidget *menu;
+  pid_t pid;        /* of the tailscaled that has the socket, or 0 */
+  int starting;     /* questions left before a start has failed */
   GString *answer;
   int fd;           /* -1 when no question is open */
   guint watch, timer;
@@ -79,7 +88,7 @@ show (TsStatus *s, gboolean connected, const gchar *text)
       s->text = g_strdup (text);
       gtk_image_set_from_pixbuf (GTK_IMAGE (s->image), connected ? s->on : s->off);
     }
-  s->timer = g_timeout_add (POLL_MS, ask, s);
+  s->timer = g_timeout_add (s->starting ? SOON_MS : POLL_MS, ask, s);
 }
 
 /* tailscaled indents its JSON and always writes the fields in the same order,
@@ -161,9 +170,12 @@ ask (gpointer data)
 {
   TsStatus *s = data;
   struct sockaddr_un sa;
+  struct ucred owner;
+  socklen_t size = sizeof owner;
   GIOChannel *channel;
 
   s->timer = 0;
+  s->pid = 0;
   g_string_truncate (s->answer, 0);
   memset (&sa, 0, sizeof sa);
   sa.sun_family = AF_UNIX;
@@ -177,9 +189,16 @@ ask (gpointer data)
       || send (s->fd, REQUEST, sizeof REQUEST - 1, MSG_NOSIGNAL)
            != (ssize_t) sizeof REQUEST - 1)
     {
-      show (s, FALSE, "Tailscale: not connected\nIt is not running");
+      if (s->starting)
+        s->starting--;
+      show (s, FALSE, s->starting ? "Tailscale: not connected\nIt is starting"
+                                  : "Tailscale: not connected\nIt is not running");
       return FALSE;
     }
+  s->starting = 0;
+  /* The kernel knows which process listens, so Stop needs no file with a pid. */
+  if (getsockopt (s->fd, SOL_SOCKET, SO_PEERCRED, &owner, &size) == 0)
+    s->pid = owner.pid;
 
   channel = g_io_channel_unix_new (s->fd);
   s->watch = g_io_add_watch (channel, G_IO_IN | G_IO_HUP | G_IO_ERR, readable, s);
@@ -188,12 +207,112 @@ ask (gpointer data)
   return FALSE;
 }
 
+/* tailscaled must not end with the desktop. */
+static void
+new_session (gpointer data)
+{
+  (void) data;
+  setsid ();
+}
+
+/* Ask again in a moment, and not after the usual time. */
+static void
+ask_soon (TsStatus *s, const gchar *text)
+{
+  show (s, FALSE, text);
+  g_source_remove (s->timer);
+  s->timer = g_timeout_add (SOON_MS, ask, s);
+}
+
+static void
+start (GtkMenuItem *item, gpointer data)
+{
+  TsStatus *s = data;
+  gchar *argv[] = {
+    TAILSCALE_DIR "/tailscaled",
+    "--tun=userspace-networking",
+    "--socks5-server=127.0.0.1:1055",
+    "--socket=" SOCKET_PATH,
+    "--statedir=" TAILSCALE_DIR "/state",
+    "--port=0",
+    "--no-logs-no-support", /* sends no logs to Tailscale */
+    NULL
+  };
+
+  (void) item;
+  /* Without epoll_pwait, Go hangs or stops at once. Only the kernel of
+   * n810-modern has it, and after a restart another one can run. */
+  if (syscall (346, -1, NULL, 0, 0, NULL, 0) < 0 && errno == ENOSYS)
+    {
+      hildon_banner_show_information (GTK_WIDGET (s), NULL,
+                                      "This kernel cannot run Tailscale");
+      return;
+    }
+  if (!g_spawn_async (TAILSCALE_DIR, argv, NULL,
+                      G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
+                      new_session, NULL, NULL, NULL))
+    {
+      hildon_banner_show_information (GTK_WIDGET (s), NULL,
+                                      "Tailscale did not start");
+      return;
+    }
+  s->starting = START_TRIES;
+  ask_soon (s, "Tailscale: not connected\nIt is starting");
+}
+
+static void
+stop (GtkMenuItem *item, gpointer data)
+{
+  TsStatus *s = data;
+
+  (void) item;
+  if (s->pid > 1 && kill (s->pid, SIGTERM) < 0 && errno != ESRCH)
+    hildon_banner_show_information (GTK_WIDGET (s), NULL,
+                                    "Tailscale did not stop");
+  else
+    ask_soon (s, "Tailscale: not connected\nIt is stopping");
+}
+
+/* Below the icon, so that the icon stays visible. */
+static void
+below (GtkMenu *menu, gint *x, gint *y, gboolean *push_in, gpointer data)
+{
+  GtkWidget *button = data;
+
+  (void) menu;
+  gdk_window_get_origin (button->window, x, y);
+  *x += button->allocation.x;
+  *y += button->allocation.y + button->allocation.height;
+  *push_in = TRUE;
+}
+
 static void
 clicked (GtkButton *button, gpointer data)
 {
   TsStatus *s = data;
+  GtkWidget *item;
 
-  hildon_banner_show_information (GTK_WIDGET (button), NULL, s->text);
+  if (s->menu)
+    gtk_widget_destroy (s->menu);
+  s->menu = gtk_menu_new ();
+  g_signal_connect (s->menu, "destroy", G_CALLBACK (gtk_widget_destroyed), &s->menu);
+
+  item = gtk_menu_item_new_with_label (s->text);
+  gtk_widget_set_sensitive (item, FALSE);
+  /* It is text to read, so not in the pale color of an item that is off. */
+  gtk_widget_modify_fg (GTK_BIN (item)->child, GTK_STATE_INSENSITIVE,
+                        &GTK_WIDGET (s)->style->black);
+  gtk_menu_shell_append (GTK_MENU_SHELL (s->menu), item);
+  gtk_menu_shell_append (GTK_MENU_SHELL (s->menu), gtk_separator_menu_item_new ());
+
+  item = gtk_menu_item_new_with_label (s->pid ? "Stop Tailscale" : "Start Tailscale");
+  gtk_widget_set_sensitive (item, !s->starting);
+  g_signal_connect (item, "activate", G_CALLBACK (s->pid ? stop : start), s);
+  gtk_menu_shell_append (GTK_MENU_SHELL (s->menu), item);
+
+  gtk_widget_show_all (s->menu);
+  gtk_menu_popup (GTK_MENU (s->menu), NULL, NULL, below, button, 0,
+                  gtk_get_current_event_time ());
 }
 
 static void
@@ -223,6 +342,7 @@ ts_status_finalize (GObject *object)
   if (s->watch) g_source_remove (s->watch);
   if (s->timer) g_source_remove (s->timer);
   if (s->fd >= 0) close (s->fd);
+  if (s->menu) gtk_widget_destroy (s->menu);
   if (s->on) g_object_unref (s->on);
   if (s->off) g_object_unref (s->off);
   g_string_free (s->answer, TRUE);

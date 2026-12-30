@@ -12,7 +12,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$HERE/tailscale-status"
 DIST="${DIST:-$PWD/dist}"
-VERSION="${VERSION:-1.0}"
+VERSION="${VERSION:-1.1}"
 MAINTAINER="${MAINTAINER:-Jaime Oyarzun Knittel <mito.oyarzun@gmail.com>}"
 
 command -v rsvg-convert >/dev/null || { echo "rsvg-convert not found -- apt install librsvg2-bin"; exit 1; }
@@ -51,12 +51,11 @@ Priority: optional
 Depends: libhildondesktop0
 Installed-Size: $(du -sk --exclude=DEBIAN "$R" | cut -f1)
 Description: Tailscale indicator for the status bar
- Shows if the tablet is connected to its tailnet. Tap it for the address, or
- for the reason that there is no connection.
+ Shows if the tablet is connected to its tailnet. Tap it for the address or the
+ reason that there is no connection, and to start or stop Tailscale.
  .
- It asks the tailscaled of the socket /home/user/tailscale/sock. It does not
- start or stop Tailscale, and it does not contain Tailscale. This is not a
- program of Tailscale Inc.
+ It does not contain Tailscale: it uses /home/user/tailscale/tailscaled. This
+ is not a program of Tailscale Inc.
 CONTROL
 for s in postinst postrm; do
   cat > "$R/DEBIAN/$s" <<'SCRIPT'
