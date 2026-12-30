@@ -6,7 +6,7 @@
 #
 # The n810 machine was REMOVED IN QEMU 9.2 and Homebrew ships 11.x, so no
 # packaged build on macOS can run this. Ubuntu 24.04 still ships 8.2, which
-# can. See README for building QEMU 9.1.3 yourself if you want a native
+# can. See BUILDING.md for building QEMU 9.1.3 yourself if you want a native
 # window instead of VNC.
 #
 # The VNC server binds to 0.0.0.0 INSIDE the container and is published only

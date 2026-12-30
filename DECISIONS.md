@@ -49,10 +49,11 @@ mainline device tree:
 - 128 MB RAM, confirmed in mainline's `omap2420-n8x0-common.dtsi`
   (`reg = <0x80000000 0x8000000>`).
 - No usable crypto acceleration: ARM1136 has no NEON and no ARMv8 crypto
-  extensions. This drives the cipher preference in [DECISIONS.md](DECISIONS.md).
+  extensions. This drives the cipher preference in decision 19.
 
-Tier 1 prep, session of 2026-09-08. Every decision with the reason and what it
-beat. Nothing here has been tested on hardware yet — see [README.md](README.md).
+Every decision with the reason and what it beat. They start on 2026-09-08, before
+there was a tablet to test on. Since 2026-09-30 the packages run on a real N810:
+see [BUILDLOG.md](BUILDLOG.md), sections 13 to 15.
 
 ## Scope
 
@@ -63,6 +64,9 @@ beat. Nothing here has been tested on hardware yet — see [README.md](README.md
 | 3 | **Install under `/opt/n810-modern`, not `/usr`** | Keeps the stock system pristine, and keeps several MB off a 256 MB rootfs | `/usr/local`; overwriting `/usr` |
 | 4 | **The browser is explicitly out of scope** | MicroB is Gecko 1.9 on NSS; modern NSS needs C++11 and gyp/ninja, and old Gecko calls APIs NSS has removed. The N900 community had more people and never managed it | Attempting an NSS drop-in; patching MicroB |
 | 5 | **NetSurf, if a browser is ever wanted** | Small, maintained, C, already uses libcurl + OpenSSL — it falls out of the consumer work almost free | Porting a modern Gecko or WebKit |
+
+The project later went past 1 and 4. It has an optional kernel with more system
+calls, and NetSurf 3.11 as 5 says. MicroB itself is still out of scope.
 
 ## Toolchain
 
@@ -82,7 +86,7 @@ beat. Nothing here has been tested on hardware yet — see [README.md](README.md
 
 | # | Decision | Reason | Rejected |
 | --- | --- | --- | --- |
-| 15 | **OpenSSL 3.5 LTS**, supported to 2030 | If we are doing this once, do it against something that will still be receiving fixes | 1.0.2 (what the N900 shipped; EOL 2019); 3.0 (LTS ends this month); LibreSSL; mbedTLS (no OpenSSL ABI, so no drop-in for consumers) |
+| 15 | **OpenSSL 3.5 LTS**, supported to 2030 | If we are doing this once, do it against something that will still be receiving fixes | 1.0.2 (what the N900 shipped; EOL 2019); 3.0 (its LTS ended in September 2026); LibreSSL; mbedTLS (no OpenSSL ABI, so no drop-in for consumers) |
 | 16 | **`--with-rand-seed=devrandom`** | Default seeding wants `getrandom()`, kernel 3.17+. The device runs 2.6.21. Wrong here means a clean build that fails obscurely at runtime | The default |
 | 17 | **`no-afalgeng`** | The AF_ALG engine needs a far newer kernel | Leaving it on |
 | 18 | **Keep ARM assembly on** | AES, bit-sliced AES, P-256, SHA and Keccak all have ARMv4-baseline paths that run here. On a 400 MHz core this is not a micro-optimisation | `no-asm` for an easier build |
@@ -91,13 +95,13 @@ beat. Nothing here has been tested on hardware yet — see [README.md](README.md
 | 21 | **`stunnel` is the first consumer, before `wget`** | It retroactively gives modern TLS to every stock app that can be pointed at localhost, so it is worth more than any single rebuilt client | `wget` first (more obvious, less leverage) |
 | 23 | **`-DBROKEN_CLANG_ATOMICS`: no libatomic at all.** Reverses 20 | Every 64-bit entry point in GCC's libatomic is an `IFUNC`, and glibc 2.5 predates IFUNC by three years, so its loader resolves none of them — shipped or not. `libatomic.a` is IFUNC-based too, so 20's rejected alternative fails identically. Only `crypto/threads_pthread.c` uses the builtins, and OpenSSL's own switch replaces them with mutexes. On one uncontended 400 MHz core that costs nothing measurable | Bundling libatomic (decision 20, wrong); static libatomic (same failure); writing our own IFUNC-free libatomic shim (works, but hand-rolled atomics to avoid mutexes we do not need) |
 | 24 | **Test every build under QEMU against the device's own glibc 2.5** (`tools/qemu-smoke.sh`) | Decision 14 said verify mechanically, and a static checker passed two builds that could not have started. `qemu-arm -L sysroot-diablo` runs the real loader on the real binaries, so the whole class of "links fine, will not load" fails on the build host instead of on the tablet | Trusting `check-artifact.sh` alone; waiting for hardware to find out (which is what let 20 stand) |
-| 25 | **Ship Mozilla's full CA store** (`tools/mk-truststore.sh`), not a trimmed one | ~150 KB of PEM against 2 GB of flash is not a cost worth managing, and a trimmed store is a standing maintenance job that fails closed and confusingly — a site stops working and nothing says why. Fetched over HTTPS from the build host and verified against the published sha256, because the transport is not the trust | A hand-trimmed store (README (status) #6); reusing the 2008 store (every root expired or distrusted) |
+| 25 | **Ship Mozilla's full CA store** (`tools/mk-truststore.sh`), not a trimmed one | ~150 KB of PEM against 2 GB of flash is not a cost worth managing, and a trimmed store is a standing maintenance job that fails closed and confusingly — a site stops working and nothing says why. Fetched over HTTPS from the build host and verified against the published sha256, because the transport is not the trust | A hand-trimmed store; reusing the 2008 store (every root expired or distrusted) |
 | 26 | **Test the checker in both directions before trusting it** | The IFUNC check passed the library it was written to reject, because `pipefail` plus `grep -q` reports SIGPIPE. A check that has only ever returned "ok" is not evidence of anything. Every check now has a known-bad input that must fail it | Adding checks and assuming they work (which hid a vacuous `time_t` check for the whole project) |
-| 27 | **Run the real firmware under full-system QEMU** (`tools/mk-diablo-emulator.sh`, `tools/emulator-smoke.sh`) | Decision 24 tests on the device's glibc but translates syscalls to the host kernel, so it cannot say whether 2.6.21 serves them. Nokia's final N810 release still exists with a matching MD5; unpacked, it gives the real kernel and the real 220 MB userland. This answered the largest question README had marked hardware-only, and closed README (status) #1 from the firmware rather than the package index | Waiting for the tablet (which is blocked on a battery); trusting the package index for versions |
+| 27 | **Run the real firmware under full-system QEMU** (`tools/mk-diablo-emulator.sh`, `tools/emulator-smoke.sh`) | Decision 24 tests on the device's glibc but translates syscalls to the host kernel, so it cannot say whether 2.6.21 serves them. Nokia's final N810 release still exists with a matching MD5; unpacked, it gives the real kernel and the real 220 MB userland. This answered the largest question that seemed to need the tablet, and it gave the versions from the firmware rather than the package index | Waiting for the tablet (which was blocked on a battery then); trusting the package index for versions |
 | 28 | **Do not treat emulated timings as measurements** | `openssl speed` runs under emulation and came out matching the ChaCha20-over-AES prediction, which is tempting. QEMU's TCG retranslates ARM to the host ISA and models neither pipeline nor cache, so it distorts exactly the instruction-mix costs that a cipher comparison depends on. Decision 19 stays a prediction | Recording the emulated ratio as confirmation of 19 |
 
 ## Distribution
 
 | # | Decision | Reason | Rejected |
 | --- | --- | --- | --- |
-| 22 | **Serve the repo over plain HTTP, sign the packages** | You cannot fetch the thing that enables HTTPS over HTTPS. Signing gives integrity without needing the transport | An HTTPS-only repo |
+| 22 | **Serve the repo over plain HTTP, sign the packages** | You cannot fetch the thing that enables HTTPS over HTTPS. Signing gives integrity without needing the transport. **Signing is not done:** the packages at `http://maemo.72.cl` have no signature | An HTTPS-only repo |

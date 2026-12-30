@@ -352,7 +352,7 @@ fixed the same way.
 
 ## 9. stunnel — the one that just worked
 
-README (status) #9 asked whether stunnel needs anything Diablo lacks. It was the last
+The open question was whether stunnel needs anything Diablo lacks. It was the last
 unknown before the consumer work, and the honest answer was that nobody had
 looked. A cross-build answers it in ten minutes and needs no device.
 
@@ -369,7 +369,7 @@ different tarball and four `configure` flags:
 Plus two `ac_cv_*` cache variables, because autoconf answers those questions by
 running a test program and cross-compiling cannot run one.
 
-The dependency list is the answer to #9:
+The dependency list is the answer:
 
 ```
 stunnel  NEEDED: libssl.so.3 libcrypto.so.3 libutil.so.1 libpthread.so.0
@@ -403,7 +403,7 @@ needs nothing the device does not have.**
 That third step is the entire point of the package. The client speaking to
 stunnel used no TLS at all — exactly what a stock Diablo application can do.
 
-`X25519MLKEM768` is worth a second look. A device from 2008 negotiating a
+`X25519MLKEM768` is worth a second look. A device from 2007 negotiating a
 post-quantum hybrid key exchange, because none of that lives in the kernel or
 the libc — it is all in the library we replaced.
 
@@ -443,7 +443,7 @@ the device's userland, on disk, before anything has been switched on.
 
 Every version in [DECISIONS.md](DECISIONS.md) came from the Diablo package index,
 which is not the same thing as the device. Now they can be read from the
-firmware itself, and README (status) #1 closes:
+firmware itself:
 
 | | Package index said | Firmware says |
 | --- | --- | --- |
@@ -540,7 +540,8 @@ Linux version 2.6.21-omap1 (gcc version 3.4.4 (CodeSourcery ARM 2005q3-2))
 **Linux 2.6.21 serves every syscall OpenSSL 3.5 and stunnel 5.80 make.** That
 was the largest remaining unknown and it did not need the hardware.
 
-The emulator also reproduced the trap in README (status) #10 on its own:
+The emulator also reproduced the clock trap of [CAVEATS.md](CAVEATS.md#device) on
+its own:
 
 ```
 clock: Thu Jan  1 00:00:09 UTC 1970
@@ -559,7 +560,7 @@ the ARM1136 pipeline nor its cache and memory latency, so it distorts the cost
 of an instruction mix, and the ratio between two ciphers is exactly the kind of
 thing it distorts. DECISIONS.md #19 stays a prediction.
 
-Also still hardware-only: the WiFi stack, real flash space and wear, the RTC
+Also hardware-only at this point: the WiFi stack, real flash space and wear, the RTC
 and its battery, and the display. The emulated machine has no network device
 working either — its USB controller does not come up (`Could not start
 tusb6010`), so the TLS handshakes in sections 7 to 9 stay with `qemu-arm`
@@ -965,8 +966,9 @@ Proven on the **real 2.6.21 kernel and the real Diablo userland**, under
 full-system emulation (section 10): openssl and stunnel both start, both
 providers load, and keygen works. The kernel serves every syscall they make.
 
-Still hardware-only: real timings, WiFi, the RTC and its battery, flash space
-and wear, and the display.
+On a real N810, WiFi, the display, SSH, NetSurf, Go and Tailscale work: see
+sections 13 to 15. Still open there: the speed of TLS, the RTC battery and flash
+wear.
 
 ## Summary: the six flags
 
@@ -982,10 +984,9 @@ and wear, and the display.
 Four of the six are consequences of the **host** being modern, not of the
 target being old. That is the part worth remembering.
 
-## Still to record (needs hardware)
+## Still to record
 
-Sections for the first device session are stubbed in [README.md](README.md).
-`tools/device-smoke-test.sh` collects everything needed: stock package versions,
-whether our binaries start at all, protocol support, a real handshake, and
-`openssl speed` numbers to confirm or correct the ChaCha20-over-AES preference
-in [DECISIONS.md](DECISIONS.md).
+This log has no run of `tools/device-smoke-test.sh` on a tablet. It collects the
+stock package versions, whether our binaries start at all, protocol support, a
+real handshake, and `openssl speed` numbers to confirm or correct the
+ChaCha20-over-AES preference in [DECISIONS.md](DECISIONS.md).

@@ -73,8 +73,9 @@ cat > "$DOCS/index.html" <<HTML
 <h2>With apt, from maemo.72.cl</h2>
 <p><a href="http://maemo.72.cl/dists/diablo/user/binary-armel/Packages">http://maemo.72.cl</a>
    is an apt repository over plain HTTP, which a stock device can read. It has
-   Tocata, SSH, NetSurf, the maemo-react runtime, TLS and the kernel. The
-   Application manager lists Tocata, SSH and NetSurf. <code>n810-modern-tls-dev</code>
+   SSH, NetSurf, TLS and the kernel, and applications made with maemo-react:
+   Tocata, HN Reader, Zork I and 2048. The Application manager lists all of them
+   except TLS and the kernel. <code>n810-modern-tls-dev</code>
    comes only from the GitHub release. The repository has no signature. As root on the tablet:</p>
 <pre>echo 'deb http://maemo.72.cl diablo user' &gt; /etc/apt/sources.list.d/maemo-72-cl.list
 apt-get update

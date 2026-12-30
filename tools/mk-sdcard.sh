@@ -62,7 +62,7 @@ Install ONE package by hand. Everything else follows over TLS 1.3.
 
 On the tablet, open X Terminal and become root:
 
-    su -                      (password: n810, on the emulator image)
+    sudo gainroot             (a real tablet needs R&D mode for this)
 
 Then:
 
@@ -88,7 +88,9 @@ over them. Nothing already on the device changes. `dpkg -r` removes it.
 
 n810-modern-kernel is a flash. Installing it does NOT flash anything; you run
 n810-modern-flash-kernel deliberately, and it backs up the running kernel
-first. It has never run on physical hardware.
+first. Do not flash it on Diablo-Turbo. This version has run only in the
+emulator; version 1.0 ran on one N810 with Diablo-Turbo, but USB mass storage
+did not start.
 TXT
 mcopy -i "$PART" "$INSTALL" ::INSTALL.TXT
 

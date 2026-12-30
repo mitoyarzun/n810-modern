@@ -25,7 +25,7 @@ tools/build-in-docker.sh
 Fetches a Diablo sysroot from the community mirrors, cross-compiles OpenSSL
 3.5.8, stunnel 5.80, zlib and curl, installs a current CA store, and runs the test suites
 against the device's own glibc 2.5 under QEMU — including a real TLS 1.3
-handshake. Result: `dist/n810-modern-diablo-armel.tar.gz`, 5.3 MB, unpacks to
+handshake. Result: `dist/n810-modern-diablo-armel.tar.gz`, about 7 MB, unpacks to
 `/opt/n810-modern` on the device.
 
 | Host | Clean build |
@@ -130,7 +130,7 @@ you run the install yourself, on a device that has never seen the packages:
 
 ```sh
 STOCK=1 tools/emulator-gui-build.sh    # flash-stock.img, no /opt inside
-tools/mk-sdcard.sh                     # sd.img, the four .deb files on FAT16
+tools/mk-sdcard.sh                     # sd.img, the .deb files on FAT16
 tools/emulator-in-docker.sh            # boot it, VNC on 127.0.0.1:5901
 ```
 
@@ -146,12 +146,12 @@ The stock 2.6.21 kernel enumerates it under QEMU -- `mmcblk0: mmc0:4567 QEMU!
 
 Stock Diablo gives you no way to become root: `sudo gainroot` refuses unless
 R&D mode is on, and nobody has the plaintext for the root hash Nokia shipped.
-So `STOCK=1` writes a root password you know, `n810`, and that is the one
-change to the image you would not find on a real tablet. On the tablet screen,
-open X Terminal:
+So `STOCK=1` makes `sudo gainroot` work without R&D mode, and writes a root
+password you know, `n810`. You would not find these two changes on a real tablet.
+On the tablet screen, open X Terminal:
 
 ```sh
-su -                                   # password: n810
+sudo gainroot
 mount /media/mmc1
 dpkg -i /media/mmc1/n810-modern-tls_1.1_armel.deb
 ```
@@ -196,7 +196,7 @@ storage needs nothing installed.
 
 ## Status
 
-Four packages in `/opt/n810-modern`, all alongside the stock libraries rather
+All of this goes in `/opt/n810-modern`, alongside the stock libraries rather
 than over them:
 
 | | |
@@ -205,6 +205,8 @@ than over them:
 | stunnel | 5.80 |
 | zlib | 1.3.2 |
 | curl | 8.22.0 |
+| OpenSSH | 10.5p1 |
+| NetSurf | 3.11 |
 
 Both OpenSSL providers load, RSA and EC keygen work, TLS 1.3 to `example.org`
 verifies, and an expired certificate is correctly refused. stunnel turns a
@@ -215,15 +217,19 @@ applications get modern TLS without being rebuilt. curl reports:
 curl 8.22.0 (arm-unknown-linux-gnueabi) libcurl/8.22.0 OpenSSL/3.5.8 zlib/1.3.2
 ```
 
-All verified on the real firmware and kernel under emulation.
+The real firmware and kernel run OpenSSL, stunnel and curl under emulation. The TLS
+connections above are from user-mode QEMU, because the emulated tablet has no
+network.
 
 **On one real N810 (Diablo-Turbo):** the `PREEMPT=1` kernel boots from flash,
 WiFi and USB mass storage work, `curl` and OpenSSH 10.5 run, and the SSH
-server starts at boot. Still untested on hardware: the TLS handshake numbers,
-real timings, the RTC clock, charging and flash wear.
+server starts at boot. A newer build of that kernel, started from RAM, runs
+Go 1.22 and Tailscale 1.72.1: [BUILDLOG.md](BUILDLOG.md), section 15, has the
+times and the memory. Still open on hardware: the speed of TLS, the RTC battery,
+charging and flash wear.
 
 NetSurf 3.11 runs on the real N810 as a browser with TLS 1.3 (see
-[NetSurf](INSTALL.md#netsurf)). Next: `git`.
+[NetSurf](INSTALL.md#netsurf)).
 
 [APPS.md](APPS.md) is the backlog: what can realistically run on this device
 and why, checked against the actual firmware rather than the spec sheet.
@@ -233,7 +239,7 @@ and why, checked against the actual firmware rather than the spec sheet.
 ```
 build-in-docker.sh      everything below, in a container
 setup-host.sh           cross-compiler and prerequisites
-mk-sysroot.sh           27 MB Diablo sysroot, checksummed
+mk-sysroot.sh           30 MB Diablo sysroot, checksummed
 env.sh                  cross-env: modern GCC -> glibc 2.5
 build-openssl.sh        OpenSSL 3.5 LTS for armv6
 mk-truststore.sh        current CA store, checksum-verified

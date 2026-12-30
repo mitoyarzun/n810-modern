@@ -44,6 +44,8 @@ already solved in hardware:
 OpenSSL 3.5.8 · stunnel 5.80 · zlib 1.3.2 · curl 8.22.0 · OpenSSH 10.5p1 ·
 NetSurf 3.11 (runs on a real N810)
 
+On the backport kernel: Go 1.22 · Tailscale 1.72.1
+
 ## Realistic — pure C, mostly things TLS unlocks
 
 | | Notes |
@@ -60,7 +62,7 @@ NetSurf 3.11 (runs on a real N810)
 **SIP audio calls — possibly zero porting.** The device has sofia-sip, a
 calling UI, and DSP-accelerated G.711. SIP has barely changed since 2008, so a
 self-hosted server (Asterisk, FreeSWITCH, Kamailio) may work by configuration
-alone. Untested — needs the hardware.
+alone. Untested.
 
 **SIP video calls.** Unlike WebRTC, SIP lets you *negotiate* the codec, and
 both ends are yours. `/etc/farsight/gstcodecs.conf` says exactly what the
@@ -80,9 +82,9 @@ So a bridge must transcode **VP8/H.264 -> H.263 QCIF** and **Opus -> G.711**.
 FreeSWITCH and Janus both do this already. Audio needs no transcoding at all:
 G.711 is universal on modern SIP servers.
 
-**Video playback from Plex/Jellyfin.** The most feasible app of the lot: the
-hard part (hardware decode) already exists. The crux is the transcode profile,
-not the client — roughly:
+**Video playback from Plex/Jellyfin.** The tablet already has a media player and
+codecs, but [it decodes video in software](#first-a-correction). So the crux is
+the transcode profile, not the client. This one is a first guess, not tested:
 
 ```
 -c:v libx264 -profile:v baseline -level 3.0 -vf scale=800:-2
@@ -100,8 +102,7 @@ fetch it with curl, play it locally — proving the profile before writing an ap
 
 **Modern video chat (WebRTC).** C++17, VP8/VP9/H.264, DTLS-SRTP, ICE. Even
 with a shipped libstdc++, software video encode has no CPU headroom, and the
-hardware that could do it (DSP, Hantro) has no open toolchain and is not
-emulated.
+DSP, which is for audio, has no open toolchain and is not emulated.
 
 **Signal, WhatsApp, Matrix clients.** Proprietary or modern C++/Rust, with
 protocols that change faster than a port could track.
@@ -317,10 +318,11 @@ did not confirm it either way.
 
 ### Claude Code and other AI harnesses
 
-**Claude Code itself: no.** It is Node.js, and the syscall probe above shows
-`epoll_create1`, `pipe2` and `accept4` all missing, so libuv has no event loop
-to build on. Node also needs glibc 2.28 and C++17 against the device's glibc
-2.5 and `GLIBCXX_3.4`. No bridge argument saves this.
+**Claude Code itself: no.** It is Node.js, and on the stock kernel the syscall
+probe above shows `epoll_create1`, `pipe2` and `accept4` all missing, so libuv has
+no event loop to build on. The backport kernel adds these three, but Node also
+needs glibc 2.28 and C++17 against the device's glibc 2.5 and `GLIBCXX_3.4`. No
+bridge argument saves this.
 
 Two things do work:
 
@@ -345,7 +347,7 @@ audio capture needs no ALSA porting. And 16 kHz mono PCM is 32 KB/s, which
 WiFi carries easily, so **send raw audio and encode nothing**. That avoids the
 CPU gate completely.
 
-**Not yet testable.** QEMU's `n810` machine models no audio codec:
+**The emulator cannot test it.** QEMU's `n810` machine models no audio codec:
 
 ```
 === 2. Audio ===
@@ -354,8 +356,8 @@ CPU gate completely.
   no OSS nodes
 ```
 
-That is a limit of the emulator, not of the device. Audio work waits for
-hardware.
+That is a limit of the emulator, not of the device. Audio needs a real
+tablet, and this idea has not been tried on one.
 
 ## The kernel: backport, don't upgrade
 
@@ -404,12 +406,14 @@ wrappers reintroduce the `O_CLOEXEC` race those syscalls were invented to
 close.
 
 The rows from `epoll_pwait` to `TUNGETIFF`, and a fix for signal return, are
-newer than the kernel in release 1.2. They ran only in the emulator.
+newer than the kernel in release 1.2. A kernel with all of them ran on a real
+N810 on 2026-12-30, from RAM. `TUNGETIFF` is only for the TUN mode of Tailscale,
+which ran only in the emulator.
 
 **Go 1.22 runs on it.** `tools/go-probe` tests goroutines, mutexes, timers,
 garbage collection, signals, TCP and UDP on loopback, files and child
-processes, and all 13 checks pass in the emulator. Officially Go 1.22 needs
-2.6.32. The syscalls were not enough by themselves: Nokia's kernel also had a
+processes, and all 13 checks pass in the emulator and on a real N810.
+Officially Go 1.22 needs 2.6.32. The syscalls were not enough by themselves: Nokia's kernel also had a
 bug in signal return that stopped a Go program at its first signal. See
 [BUILDLOG.md](BUILDLOG.md), section 15.
 
@@ -419,8 +423,8 @@ needs `anon_inodes`, which is a real port. Go 1.24 also asks for Linux 3.2.
 
 ## Upgrading the kernel
 
-Every "no" above traces back to Linux 2.6.21. That gate is the only one you
-can remove, so it is worth knowing the price.
+Most limits above trace back to Linux 2.6.21. The backport removes some of them.
+A newer kernel removes more, so it is worth knowing the price.
 
 **It has been done, several times.** [ssvb/linux-n810](https://github.com/ssvb/linux-n810)
 is mainline 2.6.38.8 with the OpenWrt patches. OpenWrt itself ran 3.3.8 on the
@@ -450,10 +454,9 @@ Measured against the syscall probe above:
 | `getrandom` | 3.17 — Go falls back to `/dev/urandom`, so not fatal |
 
 Go needs 2.6.32 up to Go 1.23, and **3.2 from Go 1.24**. So the 3.3.8 kernel
-clears current Go, and **Tailscale runs on the device itself**. Its
-userspace-networking mode is wireguard-go over TUN, and TUN already works
-here. Kernel WireGuard is separate: `wireguard-linux-compat` wants 3.10, so
-that needs a mainline build, not a community one.
+clears Go 1.24, and with it **newer releases of Tailscale** than the 1.72.1 that
+runs on the backport. Kernel WireGuard is separate: `wireguard-linux-compat`
+wants 3.10, so that needs a mainline build, not a community one.
 
 ### Keeping Diablo, on a newer kernel
 
@@ -494,7 +497,7 @@ open driver can sit under an unmodified Maemo.
 | --- | --- | --- |
 | **2.6.28-2.6.31** | every syscall that blocks modern C: `FUTEX_WAIT_PRIVATE` (2.6.22), `epoll_create1`, `eventfd2`, `pipe2` (2.6.27), `accept4` (2.6.28) | low — omapfb v1 still has `blizzard.c`, and the Nokia drivers still fit the era's APIs |
 | **2.6.38** | as above; [ssvb/linux-n810](https://github.com/ssvb/linux-n810) proves the hardware runs here | medium — omapfb gives way to DSS2, and platform code churns |
-| **3.2+** | Go 1.24, so Tailscale runs on the device | high — this is where keeping Diablo starts to fight you |
+| **3.2+** | Go 1.24, so newer releases of Tailscale | high — this is where keeping Diablo starts to fight you |
 
 **This is now started, not theory.** `tools/mk-kernel-2628.sh` fetches Nokia's
 GPL kernel source, computes their delta against vanilla 2.6.21, applies it to
@@ -682,9 +685,9 @@ uses `OMAPFB_SET_UPDATE_MODE`, an omapfb v1 ioctl. It survives at 2.6.28 and
 breaks at DSS2. That single ioctl is a good early warning for the whole
 display path.
 
-What 2.6.28 does **not** buy is Go, so Tailscale stays on the SOCKS5 or
-subnet-router bridge above. That is the trade: a short hop keeps the tablet, a
-long hop gets Go.
+What 2.6.28 does **not** buy is a newer Go than the backport already runs:
+officially, Go 1.23 needs 2.6.32 and Go 1.24 needs 3.2. That is the trade: a
+short hop keeps the tablet, a long hop gets newer Go.
 
 ### What it costs
 
@@ -692,9 +695,8 @@ long hop gets Go.
 Android. Diablo's closed Nokia modules are built against 2.6.21 and will not
 rebuild. You get a Linux box in a tablet case, not a tablet.
 
-**The DSP goes.** It was never mainlined. That throws away the hardware video
-decode and the DSP audio codecs — which are exactly what made Plex playback
-and SIP video plausible in the first place.
+**The DSP goes.** It was never mainlined. That throws away the DSP audio codecs,
+which the SIP calls above need.
 
 **On mainline, the N810 screen goes too.** `drivers/video/fbdev/omap/` offers
 the Epson HWA742, which is the N800's controller. The N810 uses the Blizzard,
@@ -706,9 +708,9 @@ still have one.
 The two strategies pull against each other, and that is the real decision:
 
 - **Keep 2.6.21.** Keep Maemo, the DSP and the screen. Reach the modern world
-  through bridges — stunnel, a SOCKS5 proxy, a transcode shim. Nothing here
-  needs new hardware support.
-- **Upgrade.** Get Go, Tailscale, current everything. Lose the tablet.
+  through bridges — stunnel, a SOCKS5 proxy, a transcode shim — and through the
+  backport, which runs Go 1.22. Nothing here needs new hardware support.
+- **Upgrade.** Get newer Go, newer Tailscale, current everything. Lose the tablet.
 
 This repository takes the first path (DECISIONS #1). The second is a real
 option, not a fantasy, and someone should try it. It is a different project.

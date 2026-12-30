@@ -134,6 +134,10 @@ Hildon's theme gtkrc fails to parse at line 3, so theme resources never fully
 resolve, and a popup whose style comes from that theme has nothing to draw
 with. Not yet proven, and not yet fixed.
 
+This is about the image of `tools/emulator-gui-build.sh`. In the
+[browser emulator](browser/README.md), which has another image and a patched
+QEMU, the menus open.
+
 Two consequences for anyone building on this image. A correct entry in
 `/etc/xdg/menus/applications.menu` is **unreachable here** and will look like
 your own bug -- it is not; the entry is fine and works on real hardware. And

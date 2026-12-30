@@ -21,8 +21,9 @@ On the tablet, in the Application manager:
 2. Type a name and the web address **http://maemo.72.cl**. Leave the other
    fields as they are.
 3. Install SSH or NetSurf from **Browse installable applications**. TLS comes
-   with them. The list also has Tocata, a music remote made with
-   [maemo-react](https://github.com/mitoyarzun/maemo-react).
+   with them. The list also has applications made with
+   [maemo-react](https://github.com/mitoyarzun/maemo-react): Tocata (a
+   Spotify remote), HN Reader, Zork I and 2048.
 
 A stock tablet cannot use modern HTTPS, so this address is plain HTTP, and the
 packages have no signature. If you do not trust your network,
@@ -63,9 +64,11 @@ tools/build-in-docker.sh
 
 ## Status
 
-TLS, SSH, NetSurf and the Diablo-Turbo kernel run on one real N810. Charging
-and power management with the new kernel have no test on hardware.
-[BUILDING.md](BUILDING.md#status) has the details.
+TLS, SSH, NetSurf and the Diablo-Turbo kernel run on one real N810. A newer
+build of that kernel can also run Go 1.22 and [Tailscale](APPS.md#tailscale). It
+ran on the same N810 from RAM only, and it is not in a release yet, so build it
+from source. Charging and power management with the new kernel have no test on
+hardware. [BUILDING.md](BUILDING.md#status) has the details.
 
 ## More
 

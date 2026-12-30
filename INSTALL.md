@@ -34,8 +34,9 @@ store, and the rest is one command.
 **`apt` cannot read this index.** The transport methods of apt link against
 the system OpenSSL 0.9.8, so apt cannot reach an HTTPS host. The apt repository
 at `http://maemo.72.cl` uses plain HTTP for that reason. It has
-TLS, SSH, NetSurf and the kernel, but no signature. `n810-modern-tls-dev` comes
-only from the GitHub release.
+TLS, SSH, NetSurf, the kernel, and applications made with
+[maemo-react](https://github.com/mitoyarzun/maemo-react), but no signature.
+`n810-modern-tls-dev` comes only from the GitHub release.
 
 Authenticity comes from the TLS connection: certificates are verified against
 the shipped CA store, so there is no GPG keyring to manage and no 2008-era
