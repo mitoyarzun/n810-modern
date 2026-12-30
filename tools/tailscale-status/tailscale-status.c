@@ -2,7 +2,7 @@
  * tailscale-status -- a Tailscale indicator for the status bar of Diablo.
  *
  * Three icons: connected, busy (it starts or stops), and not connected. A tap opens a menu that says why, or
- * gives the Tailscale address, and that starts or stops tailscaled.
+ * gives the Tailscale address, and that starts or stops tailscaled, or logs in.
  *
  * This runs INSIDE hildon-desktop, so it must never wait: a call that blocks
  * freezes the whole desktop, and a crash restarts it. The socket is therefore
@@ -20,6 +20,7 @@
 #include <string.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -33,10 +34,11 @@ GtkWidget *hildon_banner_show_information (GtkWidget *widget,
                                            const gchar *icon_name,
                                            const gchar *text);
 
-#ifndef TAILSCALE_DIR
-#define TAILSCALE_DIR "/home/user/tailscale"
-#endif
-#define SOCKET_PATH TAILSCALE_DIR "/sock"
+/* The programs come with the package. The login is in the home folder: it
+ * belongs to the user, and an update or a removal must not touch it. */
+#define BIN_DIR "/opt/n810-modern/bin"
+#define DATA_DIR "/home/user/tailscale"
+#define SOCKET_PATH DATA_DIR "/sock"
 #ifndef ICON_DIR
 #define ICON_DIR "/opt/n810-modern/share/tailscale-status"
 #endif
@@ -62,6 +64,10 @@ typedef struct {
   GtkWidget *menu;
   pid_t pid;        /* of the tailscaled that has the socket, or 0 */
   int starting;     /* questions left before a start has taken too long */
+  gboolean no_login;
+  gchar *url;       /* where to log in, or NULL */
+  gboolean ask_url; /* the user wants to log in: show the address when it comes */
+  GtkWidget *note;
   GString *answer;
   int fd;           /* -1 when no question is open */
   guint watch, timer;
@@ -80,7 +86,12 @@ static void
 show (TsStatus *s, State state, const gchar *text)
 {
   if (state == ON)
-    s->starting = 0;
+    {
+      s->starting = 0;
+      s->ask_url = FALSE;
+      if (s->note)
+        gtk_widget_destroy (s->note);
+    }
   else if (s->starting > 0)
     s->starting--;
   if (s->watch) g_source_remove (s->watch);
@@ -98,6 +109,54 @@ show (TsStatus *s, State state, const gchar *text)
   s->timer = g_timeout_add (s->starting ? SOON_MS : POLL_MS, ask, s);
 }
 
+/* The browser of Diablo cannot open the login page, so the user does that on
+ * another device. This returns at once: gtk_dialog_run would not. */
+static void
+show_note (TsStatus *s)
+{
+  if (s->note)
+    gtk_widget_destroy (s->note);
+  s->note = gtk_message_dialog_new (NULL, 0, GTK_MESSAGE_INFO, GTK_BUTTONS_CLOSE,
+                                    "To log in, open this address on a phone or "
+                                    "a computer:\n\n%s", s->url);
+  g_signal_connect (s->note, "destroy", G_CALLBACK (gtk_widget_destroyed), &s->note);
+  g_signal_connect (s->note, "response", G_CALLBACK (gtk_widget_destroy), NULL);
+  gtk_widget_show_all (s->note);
+}
+
+static void
+forget_login (TsStatus *s)
+{
+  s->no_login = FALSE;
+  g_free (s->url);
+  s->url = NULL;
+}
+
+/* tailscaled has no login. It has an address for it once somebody asked. */
+static void
+read_login (TsStatus *s)
+{
+  const gchar *url = strstr (s->answer->str, "\"AuthURL\": \"https://"), *end;
+
+  s->no_login = TRUE;
+  url = url ? url + strlen ("\"AuthURL\": \"https://") : NULL;
+  end = url ? strchr (url, '"') : NULL;
+  if (end)
+    s->url = g_strndup (url, end - url);
+  if (s->url && s->ask_url)
+    {
+      s->ask_url = FALSE;
+      s->starting = START_TRIES;
+      show_note (s);
+    }
+  if (s->url)
+    show (s, BUSY, "Tailscale: waiting for your login");
+  else if (s->ask_url && s->starting)
+    show (s, BUSY, "Tailscale: getting the login address");
+  else
+    show (s, OFF, "Tailscale: not connected\nIt needs a login");
+}
+
 /* tailscaled indents its JSON and always writes the fields in the same order,
  * and Diablo has no JSON library, so this looks for the text. "Online" of this
  * machine is the first one after "Self". It is false when tailscaled runs but
@@ -107,6 +166,7 @@ read_answer (TsStatus *s)
 {
   const gchar *a = s->answer->str, *self, *online, *ip, *end;
 
+  forget_login (s);
   if (strstr (a, "\"BackendState\": \"Running\""))
     {
       self = strstr (a, "\"Self\": {");
@@ -132,7 +192,7 @@ read_answer (TsStatus *s)
                           : "Tailscale: not connected\nNo connection to the network");
     }
   else if (strstr (a, "\"BackendState\": \"NeedsLogin\""))
-    show (s, OFF, "Tailscale: not connected\nIt needs a login");
+    read_login (s);
   else if (strstr (a, "\"BackendState\": \"NeedsMachineAuth\""))
     show (s, OFF, "Tailscale: not connected\nAn administrator must approve this device");
   else if (strstr (a, "\"BackendState\": \"Stopped\""))
@@ -200,6 +260,7 @@ ask (gpointer data)
       || send (s->fd, REQUEST, sizeof REQUEST - 1, MSG_NOSIGNAL)
            != (ssize_t) sizeof REQUEST - 1)
     {
+      forget_login (s);
       show (s, s->starting ? BUSY : OFF,
             s->starting ? "Tailscale: starting"
                         : "Tailscale: not connected\nIt is not running");
@@ -235,16 +296,30 @@ ask_soon (TsStatus *s, const gchar *text)
   s->timer = g_timeout_add (SOON_MS, ask, s);
 }
 
+static gboolean
+run (TsStatus *s, gchar **argv)
+{
+  if (g_spawn_async (DATA_DIR, argv, NULL,
+                     G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
+                     new_session, NULL, NULL, NULL))
+    {
+      s->starting = START_TRIES;
+      return TRUE;
+    }
+  hildon_banner_show_information (GTK_WIDGET (s), NULL, "Tailscale did not start");
+  return FALSE;
+}
+
 static void
 start (GtkMenuItem *item, gpointer data)
 {
   TsStatus *s = data;
   gchar *argv[] = {
-    TAILSCALE_DIR "/tailscaled",
+    BIN_DIR "/tailscaled",
     "--tun=userspace-networking",
     "--socks5-server=127.0.0.1:1055",
     "--socket=" SOCKET_PATH,
-    "--statedir=" TAILSCALE_DIR "/state",
+    "--statedir=" DATA_DIR "/state",
     "--port=0",
     "--no-logs-no-support", /* sends no logs to Tailscale */
     NULL
@@ -256,19 +331,41 @@ start (GtkMenuItem *item, gpointer data)
   if (syscall (346, -1, NULL, 0, 0, NULL, 0) < 0 && errno == ENOSYS)
     {
       hildon_banner_show_information (GTK_WIDGET (s), NULL,
-                                      "This kernel cannot run Tailscale");
+                                      "Tailscale needs the kernel of n810-modern");
       return;
     }
-  if (!g_spawn_async (TAILSCALE_DIR, argv, NULL,
-                      G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
-                      new_session, NULL, NULL, NULL))
+  mkdir (DATA_DIR, 0700);
+  if (run (s, argv))
+    ask_soon (s, "Tailscale: starting");
+}
+
+/* The safe choices: nobody on the tailnet can open a connection to the tablet,
+ * and its DNS and routes stay as they are. The `tailscale` command stops after
+ * 5 minutes, to free its memory. The address stays good. */
+static void
+login (GtkMenuItem *item, gpointer data)
+{
+  TsStatus *s = data;
+  gchar *argv[] = {
+    BIN_DIR "/tailscale",
+    "--socket=" SOCKET_PATH,
+    "up",
+    "--reset",
+    "--shields-up",
+    "--accept-dns=false",
+    "--accept-routes=false",
+    "--timeout=5m",
+    NULL
+  };
+
+  (void) item;
+  if (s->url)
+    show_note (s);
+  else if (run (s, argv))
     {
-      hildon_banner_show_information (GTK_WIDGET (s), NULL,
-                                      "Tailscale did not start");
-      return;
+      s->ask_url = TRUE;
+      ask_soon (s, "Tailscale: getting the login address");
     }
-  s->starting = START_TRIES;
-  ask_soon (s, "Tailscale: starting");
 }
 
 static void
@@ -324,6 +421,14 @@ clicked (GtkButton *button, gpointer data)
   g_signal_connect (item, "activate", G_CALLBACK (s->pid ? stop : start), s);
   gtk_menu_shell_append (GTK_MENU_SHELL (s->menu), item);
 
+  if (s->no_login)
+    {
+      item = gtk_menu_item_new_with_label (s->url ? "Show the login address" : "Log in");
+      gtk_widget_set_sensitive (item, s->url || !s->ask_url || !s->starting);
+      g_signal_connect (item, "activate", G_CALLBACK (login), s);
+      gtk_menu_shell_insert (GTK_MENU_SHELL (s->menu), item, 2);
+    }
+
   gtk_widget_show_all (s->menu);
   gtk_menu_popup (GTK_MENU (s->menu), NULL, NULL, below, button, 0,
                   gtk_get_current_event_time ());
@@ -359,10 +464,12 @@ ts_status_finalize (GObject *object)
   if (s->timer) g_source_remove (s->timer);
   if (s->fd >= 0) close (s->fd);
   if (s->menu) gtk_widget_destroy (s->menu);
+  if (s->note) gtk_widget_destroy (s->note);
   for (i = 0; i < 3; i++)
     if (s->icon[i]) g_object_unref (s->icon[i]);
   g_string_free (s->answer, TRUE);
   g_free (s->text);
+  g_free (s->url);
   parent_class->finalize (object);
 }
 

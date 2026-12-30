@@ -211,27 +211,37 @@ that has had no test on a tablet. It must also run with
 route it binds to `lo`, and 2.6.21 refuses an interface name of less than four
 bytes.
 
-**The status bar indicator.** `tools/build-tailscale-status.sh` makes a package
-of 10 KB that puts an icon in the status bar: a green link when the tablet is
-connected to its tailnet, an amber dotted link while it starts or stops, and a
-broken link with a red cross when it is not connected. A tap opens a menu with
-the address, or the reason, and with **Start Tailscale** or **Stop Tailscale**. It
-asks `tailscaled` over its socket every 10 seconds, and every 2 seconds during a
-start.
+**The package.** `tools/mk-tailscale-deb.sh` makes `n810-modern-tailscale`, 8.5 MB,
+with Tailscale and an icon for the status bar. It needs about 14 MB of free
+flash, and a kernel from `tools/mk-kernel-2621-backport.sh` that has
+`epoll_pwait`. The kernel package of release 1.2 is older and does not have it.
 
-- It starts `/home/user/tailscale/tailscaled` as the normal user, in userspace
-  mode, without a log. It does not start it at boot.
-- A stop ends the program, so it frees the memory too. The login stays in
-  `/home/user/tailscale/state`.
-- On a kernel without `epoll_pwait` it says so, and starts nothing.
+| Icon | |
+| --- | --- |
+| Green link | connected |
+| Amber dotted link | it starts, stops, or waits for a login |
+| Broken link, red cross | not connected |
+
+A tap opens a menu with the address, or the reason, and with **Start**, **Stop**
+and **Log in**. The browser of the tablet cannot open the login page, so the menu
+shows an address to open on a phone or a computer.
+
+- `tailscaled` runs as the normal user, in userspace mode, without a log. It does
+  not start at boot.
+- A login from the icon blocks connections to the tablet (`--shields-up`).
+- The login is in `/home/user/tailscale/state`. An update or a removal of the
+  package does not touch it.
+- On a kernel that cannot run Go, **Start** says so and starts nothing.
 - The icon is not the logo of Tailscale, which is a trademark.
+- The icon asks `tailscaled` over its socket every 10 seconds, and every 2 seconds
+  during a start. It runs inside the desktop process, so a fault in it can restart
+  the desktop. Diablo then starts without the plugins that are not from Nokia.
 
-On 2026-12-30 it ran on an N810: the icon appeared without a restart, and Start
-and Stop worked with the saved login. The battery cost is not measured. It needs
-`tailscaled` in that folder and the kernel of this repository, and no package
-installs `tailscaled`. The icon runs inside the desktop process, so a
-fault in it can restart the desktop. Diablo then starts without the plugins that
-are not from Nokia.
+On 2026-12-30 an earlier version of the icon ran on an N810: it appeared without
+a restart, and Start and Stop worked with the saved login. The package is tested
+in the emulator only: install, update, start, stop and removal with the real
+Tailscale, and the login with a simulated one, because the emulator has no
+network.
 
 **The security cost.** Tailscale 1.72.1 is from 2024 and Go 1.22 had its last
 release in February 2025. Neither gets fixes.

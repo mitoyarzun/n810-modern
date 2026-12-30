@@ -40,4 +40,19 @@ echo "==> Building tailscaled, with the tailscale command inside it"
     -o "$OUT/tailscaled" ./cmd/tailscaled )
 ln -sf tailscaled "$OUT/tailscale"
 
+echo "==> Collecting the licenses"
+# They ask for their text next to the program: that of Go, of Tailscale, and of
+# each module that is really in the program.
+( cd "$SRC"
+  printf 'Go\n\n'; cat "$(go env GOROOT)/LICENSE"
+  printf '\n\ntailscale.com %s\n\n' "$TS_VERSION"; cat LICENSE
+  go version -m "$OUT/tailscaled" | awk '$1 == "dep" {print $2}' | while read -r m; do
+    d=$(go list -mod=readonly -m -f '{{.Dir}}' "$m")
+    found=$(find "$d" -maxdepth 1 -type f \( -iname 'licen[sc]e*' -o -iname 'copying*' -o -iname 'notice*' \) | sort)
+    [ -n "$found" ] || { echo "no license file in $m" >&2; exit 1; }
+    printf '\n\n%s\n' "$m"
+    for f in $found; do echo; cat "$f"; done
+  done
+) | gzip -9n > "$OUT/LICENSES.gz"
+
 ls -l "$OUT" | sed 's/^/    /'
