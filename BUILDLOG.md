@@ -818,8 +818,9 @@ so the postinst adds the entry to the Internet folder of the user's menu file.
 
 ## 15. Go and Tailscale on the backport kernel
 
-Emulator only, with the real firmware and a `PREEMPT=1` kernel. **Go 1.22.12
-runs, and tailscaled 1.72.1 starts.** The tablet has not run either of them.
+Emulator first, with the real firmware and a `PREEMPT=1` kernel. **Go 1.22.12
+runs, and tailscaled 1.72.1 starts.** Both also run on a real N810: see
+[On the tablet](#on-the-tablet).
 
 **Which versions.** The Go 1.23.12 netpoller opens an `eventfd2`, which this
 kernel does not have. Go 1.22.12 uses a pipe. In `go.mod`, Tailscale 1.72.1 asks
@@ -878,14 +879,46 @@ invalid argument`, because its netlink request is too new. With
 `TS_DEBUG_USE_IP_COMMAND=true` it uses the `ip` command of the tablet, and
 starts.
 
-**What this does not show.** The emulator has no network. Login, the control
-connection, peers, DERP, traffic, and the memory and speed with all of that are
-unknown. So is the effect of `POLICY_ROUTING=1` on Nokia's WiFi modules. The
+**What the emulator does not show.** It has no network, so it cannot show login,
+peers or traffic. Also unknown is the effect of `POLICY_ROUTING=1` on Nokia's
+WiFi modules. The
 option changes only `ip_fib.h` among the headers, but no tablet has run it.
 
 **GCC 4.9.4 needs `libmpfr.so.4`** on an x86_64 host, and Ubuntu 24.04 has
 version 6. Unpack `libmpfr4` from Ubuntu 16.04 into `extra-lib/` in the compiler
 directory. The kernel script looks there.
+
+### On the tablet
+
+2026-12-30, N810 with Diablo-Turbo. The kernel is the backport kernel with
+`PREEMPT=1`, started from RAM with 0xFFFF (`-l -b`) and not flashed. WiFi, SSH
+and USB storage work. Sound, Bluetooth and sleep are not tested.
+
+**go-probe:** 13 of 13 checks pass, in about 15 s.
+
+**tailscaled 1.72.1**, userspace networking, as the user `user`:
+
+| | |
+| --- | --- |
+| Flash used on `/` | 13.3 MB |
+| Logged out: ready after | 2.7 s |
+| Logged out: resident, at most, in 5 minutes | 14,196 kB |
+| Logged in: resident after 31 s, 2, 5 and 10 minutes | 19,828, 20,584, 20,628 and 20,964 kB |
+| Logged in: CPU, idle | about 1.2% |
+| Lowest MemFree + Buffers + Cached | 59,952 kB |
+| Swap used | 60 kB |
+
+It saw 18 peers. `tailscale ping` to a Mac on the same home network got 8 of 8
+replies in 5 to 65 ms, on a direct path. Incoming connections were blocked
+(`--shields-up`).
+
+The kernel log had no out-of-memory line and no unknown symbol. During the tests
+it had four correctable OneNAND ECC errors, one JFFS2 summary warning, some
+cx3110x warnings about an empty frame, and `DSP Pausing failed`. Nobody has
+compared this with the log of the older kernel. Do that before you flash.
+
+Not tested: transfer speed, traffic through the proxy, battery life, WiFi
+reconnects, and more than 10 minutes after login.
 
 ## Result
 
